@@ -1,0 +1,113 @@
+# ──────────────────────────────────────────────────────────────
+# WHAT THIS DOES:
+# ──────────────────────────────────────────────────────────────
+#
+#   docker compose up
+#
+#   Starts 3 services:
+#
+#   ┌──────────────────────────────────────────────────────┐
+#   │                    Port 80                           │
+#   │                 ┌─────────┐                          │
+#   │    Client ────► │  Nginx  │ (load balancer)          │
+#   │                 └────┬────┘                          │
+#   │           ┌──────────┼──────────┐                    │
+#   │           ▼          ▼          ▼                    │
+#   │     ┌─────────┐ ┌─────────┐ ┌─────────┐            │
+#   │     │ api-1   │ │ api-2   │ │ api-3   │            │
+#   │     │ :8000   │ │ :8000   │ │ :8000   │            │
+#   │     │ 4 wrkrs │ │ 4 wrkrs │ │ 4 wrkrs │            │
+#   │     └────┬────┘ └────┬────┘ └────┬────┘            │
+#   │          └───────────┼───────────┘                   │
+#   │                      ▼                               │
+#   │                ┌───────────┐                         │
+#   │                │   Redis   │ :6379                   │
+#   │                │ (sessions │                         │
+#   │                │  + cache) │                         │
+#   │                └───────────┘                         │
+#   └──────────────────────────────────────────────────────┘
+#
+#   Total capacity:
+#     3 containers × 4 workers × 50 concurrent = 600 parallel LLM calls
+#     + Redis cache hits = much more effective throughput
+#
+# ──────────────────────────────────────────────────────────────
+
+services:
+  # ── REDIS ──
+  # In-memory data store for sessions and LLM response cache.
+  # allkeys-lru: when memory is full, evict least recently used keys.
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ── API WORKERS ──
+  # Each container runs 4 Uvicorn workers.
+  # Scale with: docker compose up --scale api-1=N
+  api-1:
+    build: .
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  api-2:
+    build: .
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  api-3:
+    build: .
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  api-4:
+    build: .
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  # ── NGINX LOAD BALANCER ──
+  # Sits in front of all API workers.
+  # Distributes traffic using least-connections strategy.
+  # Rate limits per client IP.
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - api-1
+      - api-2
+      - api-3
+      - api-4
+
+volumes:
+  redis_data:

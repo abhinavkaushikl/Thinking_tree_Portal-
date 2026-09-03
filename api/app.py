@@ -1,0 +1,81 @@
+"""
+FastAPI Application Factory.
+
+WHY LIFESPAN?
+─────────────
+Services (Redis, LLM) need to be created ONCE at startup
+and cleaned up at shutdown. FastAPI's lifespan context manager
+handles this perfectly:
+
+  startup:  Create Redis pool, LLM service, etc.
+  running:  Handle thousands of requests using shared services
+  shutdown: Close Redis connections cleanly
+
+WHY MIDDLEWARE?
+───────────────
+Every request passes through middleware BEFORE reaching routes:
+  Request → CORS → Error Handler → Route Handler → Response
+
+This is where we add cross-cutting concerns:
+- CORS: Allow frontend to call API from different domain
+- Error handling: Catch unhandled exceptions, return clean JSON
+"""
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from api.dependencies import init_services, shutdown_services
+from api.routes import router
+from utils.config_loader import load_config
+from utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """
+    Startup: initialize all services (Redis, LLM, etc.)
+    Shutdown: close all connections cleanly
+    """
+    logger.info("Starting Think Tree AI...")
+    await init_services()
+    logger.info("All services initialized")
+    yield
+    logger.info("Shutting down...")
+    await shutdown_services()
+    logger.info("Shutdown complete")
+
+
+def create_app() -> FastAPI:
+    config = load_config()
+
+    app = FastAPI(
+        title=config["app"]["name"],
+        version=config["app"]["version"],
+        description=config["app"]["description"],
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.exception_handler(Exception)
+    async def global_exception_handler(request: Request, exc: Exception):
+        logger.error("Unhandled exception: %s", exc)
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "Internal server error"},
+        )
+
+    app.include_router(router)
+
+    return app
