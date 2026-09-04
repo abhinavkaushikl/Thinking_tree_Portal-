@@ -1,0 +1,69 @@
+/* ==========================================================================
+   Cursor — exploration modes only.
+
+   Never enabled on coarse pointers, and never inside the reading page:
+   a magnetic dot chasing your hand is the last thing long-form reading
+   needs.
+   ========================================================================== */
+
+@media (pointer: fine) {
+  body[data-cursor-on="true"],
+  body[data-cursor-on="true"] * {
+    cursor: none !important;
+  }
+}
+
+.cursor {
+  position: fixed;
+  top: 0; left: 0;
+  z-index: var(--z-cursor);
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+
+.cursor-dot {
+  position: absolute;
+  width: 6px; height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: #eaf4ff;
+  will-change: transform;
+}
+
+/* The ring lags the dot on a softer spring — that gap is the whole
+   sensation of weight. */
+.cursor-ring {
+  position: absolute;
+  width: 34px; height: 34px;
+  margin: -17px 0 0 -17px;
+  border: 1px solid rgba(196, 210, 234, .34);
+  border-radius: 50%;
+  will-change: transform;
+  transition: border-color var(--t-base) var(--ease), opacity var(--t-base) var(--ease);
+}
+.cursor[data-active="true"] .cursor-ring {
+  border-color: rgba(111, 227, 214, .75);
+}
+
+.cursor-label {
+  position: absolute;
+  left: 26px;
+  top: -6px;
+  font-family: var(--system);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: .24em;
+  text-transform: uppercase;
+  color: var(--teal);
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+.cursor[data-active="true"] .cursor-label { opacity: 1; transform: translateX(0); }
+
+@media (prefers-reduced-motion: reduce) {
+  .cursor { display: none; }
+  body[data-cursor-on="true"],
+  body[data-cursor-on="true"] * { cursor: auto !important; }
+}

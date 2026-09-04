@@ -1,0 +1,84 @@
+/* ==========================================================================
+   Think Tree — tokens
+
+   Three environments, three palettes. They never mix: the cosmic tokens
+   stop existing inside the reading surface, and the reader's paper tokens
+   stop existing outside it.
+   ========================================================================== */
+
+:root {
+  /* ---------------------------------------------------- exploration (dark) */
+  --void:        #010208;
+  --void-2:      #04060f;
+  --deep:        #060a17;
+  --charcoal:    #11161f;
+
+  /* Cosmic accents. Muted on purpose — no neon, no AI-gradient. */
+  --teal:        #6fe3d6;
+  --teal-deep:   #2f8f88;
+  --violet:      #7b6bc4;
+  --rose:        #c98bb0;
+  --ice:         #9dc4e8;
+
+  --star:        #d5e0f2;
+  --star-dim:    #9dacc7;
+  --star-faint:  #7a89a6;
+  /* Genuinely decorative only — never used for text that must be read. */
+  --star-ghost:  #4a556b;
+
+  /* ------------------------------------------------------------ typography */
+  --read:   var(--font-read), "Iowan Old Style", Charter, Georgia, serif;
+  --system: var(--font-system), ui-sans-serif, -apple-system, "Segoe UI", sans-serif;
+  --mono:   ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+
+  /* ----------------------------------------------------------------- motion
+     One curve for committed transitions: fast out of the gate, long
+     settle. Physics handles everything that needs real weight.          */
+  --ease:      cubic-bezier(.16, 1, .3, 1);
+  --ease-soft: cubic-bezier(.33, .8, .3, 1);
+  --t-fast:    220ms;
+  --t-base:    420ms;
+  --t-slow:    900ms;
+  --t-cinema:  1600ms;
+
+  --z-canvas:  0;
+  --z-veil:    5;
+  --z-stage:   10;
+  --z-reader:  40;
+  --z-chrome:  60;
+  --z-cursor:  90;
+}
+
+/* ---------------------------------------------------------------- reading
+   Scoped to the reading surface only, so nothing in DISCOVER or EXPLORE
+   can pick these up by accident.                                       */
+
+.reader[data-reader="day"] {
+  --paper:      #f7f2e8;
+  --paper-2:    #efe8da;
+  --paper-3:    #e6ddcb;
+  --text:       #29251f;
+  --text-soft:  #6b6357;
+  --text-faint: #948b7c;
+  --rule:       #ddd2be;
+  --accent:     #1f6f66;
+  --accent-2:   #8a6a3e;
+  --code-bg:    #ece5d6;
+  --code-text:  #3b352c;
+  --mark:       rgba(31, 111, 102, .12);
+}
+
+.reader[data-reader="kindle"] {
+  --paper:      #1b1917;
+  --paper-2:    #23201c;
+  --paper-3:    #2b2722;
+  --text:       #ddd2bd;
+  --text-soft:  #a19786;
+  --text-faint: #786f61;
+  --rule:       #34302a;
+  --accent:     #7fc9bd;
+  --accent-2:   #c2a06a;
+  --code-bg:    #24211c;
+  --code-text:  #cfc5b2;
+  --mark:       rgba(127, 201, 189, .14);
+}

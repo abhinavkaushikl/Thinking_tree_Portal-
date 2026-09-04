@@ -1,0 +1,292 @@
+/* ==========================================================================
+   EXPLORE — the knowledge tree
+   ========================================================================== */
+
+.tree {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-stage);
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+}
+/* Depth behind the constellation, without a second particle system. */
+.tree::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(58% 52% at 50% 46%, rgba(30, 52, 84, .30), rgba(1, 2, 8, 0) 72%),
+    radial-gradient(38% 34% at 50% 46%, rgba(48, 40, 92, .22), rgba(1, 2, 8, 0) 78%);
+}
+.tree[data-dragging="true"] { cursor: grabbing; }
+
+.tree-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.tree-nodes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Each node is a real button sitting at a transform the simulation
+   writes every frame. Keyboard users tab the tree in reading order. */
+.tnode {
+  position: absolute;
+  top: 0; left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  pointer-events: auto;
+  will-change: transform;
+  transform-origin: 50% 0;
+}
+
+.tnode-dot {
+  position: relative;
+  border-radius: 50%;
+  background: var(--teal);
+  transition:
+    transform var(--t-base) var(--ease),
+    box-shadow var(--t-base) var(--ease),
+    background var(--t-base) var(--ease);
+}
+
+.tnode[data-kind="root"] .tnode-dot {
+  width: 18px; height: 18px;
+  background: #b6f6ec;
+  box-shadow: 0 0 34px 6px rgba(143, 242, 230, .5);
+}
+.tnode[data-kind="branch"] .tnode-dot {
+  width: 11px; height: 11px;
+  box-shadow: 0 0 20px 3px rgba(111, 227, 214, .38);
+}
+.tnode[data-kind="leaf"] .tnode-dot {
+  width: 6px; height: 6px;
+  background: #9db6d6;
+  box-shadow: 0 0 12px 2px rgba(157, 182, 214, .3);
+}
+
+/* The ring that marks the node you are pointing at */
+.tnode-dot::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  border: 1px solid rgba(111, 227, 214, .55);
+  border-radius: 50%;
+  opacity: 0;
+  transform: scale(.72);
+  transition: opacity var(--t-base) var(--ease), transform var(--t-base) var(--ease);
+}
+.tnode[data-hot="true"] .tnode-dot::after { opacity: 1; transform: scale(1); }
+.tnode[data-hot="true"] .tnode-dot { transform: scale(1.32); }
+.tnode[data-visited="true"] .tnode-dot { background: var(--violet); }
+.tnode[data-visited="true"][data-kind="leaf"] .tnode-dot { background: #9b8ad8; }
+
+.tnode-label {
+  max-width: 168px;
+  text-shadow: 0 0 10px var(--void), 0 0 4px var(--void), 0 1px 2px var(--void);
+  font-family: var(--read);
+  font-weight: 300;
+  font-size: 13.5px;
+  line-height: 1.32;
+  text-align: center;
+  color: var(--star-dim);
+  text-wrap: balance;
+  transition: color var(--t-base) var(--ease), opacity var(--t-base) var(--ease);
+}
+.tnode[data-kind="root"] .tnode-label {
+  max-width: 240px;
+  font-size: clamp(18px, 2vw, 24px);
+  color: #e9f1fb;
+  letter-spacing: -.008em;
+}
+.tnode[data-kind="branch"] .tnode-label {
+  font-size: 15px;
+  color: var(--star);
+}
+.tnode[data-kind="leaf"] .tnode-label {
+  max-width: 152px;
+  font-size: 13px;
+  color: var(--star-dim);
+}
+.tnode[data-hot="true"] .tnode-label { color: var(--teal); }
+
+/* Leaf labels only appear for the limb you are exploring, so sixty
+   subtopics don't turn the sky into a wall of text. */
+.tnode[data-kind="leaf"] .tnode-label { opacity: 0; }
+.tnode[data-kind="leaf"][data-near="true"] .tnode-label { opacity: 1; }
+.tnode[data-kind="leaf"][data-hot="true"] .tnode-label { opacity: 1; }
+
+.tnode-explore {
+  position: absolute;
+  top: 100%;
+  margin-top: 4px;
+  font-family: var(--system);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: .22em;
+  text-transform: uppercase;
+  color: var(--teal);
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.tnode[data-hot="true"] .tnode-explore { opacity: 1; transform: translateY(0); }
+
+/* ------------------------------------------------------------- tree chrome */
+
+.tree-hud {
+  position: fixed;
+  left: 34px;
+  bottom: 30px;
+  z-index: var(--z-chrome);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 30ch;
+  pointer-events: none;
+}
+.tree-hud .title {
+  font-family: var(--read);
+  font-weight: 300;
+  font-size: 17px;
+  line-height: 1.35;
+  color: var(--star);
+}
+.tree-hud .meta {
+  font-family: var(--system);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .22em;
+  text-transform: uppercase;
+  color: var(--star-faint);
+}
+
+.tree-tools {
+  position: fixed;
+  right: 34px;
+  bottom: 30px;
+  z-index: var(--z-chrome);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tool {
+  width: 34px; height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(116, 130, 156, .26);
+  border-radius: 50%;
+  color: var(--star-dim);
+  font-size: 15px;
+  line-height: 1;
+  transition: color var(--t-base) var(--ease), border-color var(--t-base) var(--ease);
+}
+.tool:hover { color: var(--teal); border-color: rgba(111, 227, 214, .48); }
+.tool-wide {
+  width: auto;
+  padding: 0 16px;
+  border-radius: 999px;
+  font-family: var(--system);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+}
+
+/* --------------------------------------------------- mobile: the journey
+   A tree you cannot pan comfortably is worse than a path you can. Below
+   the breakpoint the constellation becomes a vertical descent.        */
+
+.journey {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-stage);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 92px 22px 120px;
+}
+
+.journey-head { margin-bottom: 38px; }
+.journey-head .kicker {
+  font-family: var(--system);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: .28em;
+  text-transform: uppercase;
+  color: var(--star-faint);
+  margin-bottom: 12px;
+}
+.journey-head h1 {
+  font-family: var(--read);
+  font-weight: 300;
+  font-size: 27px;
+  line-height: 1.25;
+  color: #eaf1fb;
+}
+
+.journey-limb { position: relative; padding-left: 26px; }
+.journey-limb::before {
+  content: "";
+  position: absolute;
+  left: 5px; top: 10px; bottom: -14px;
+  width: 1px;
+  background: linear-gradient(180deg, rgba(111, 227, 214, .5), rgba(111, 227, 214, .06));
+}
+.journey-limb:last-child::before { bottom: 26px; }
+
+.journey-node {
+  position: relative;
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 14px 0;
+}
+.journey-node::before {
+  content: "";
+  position: absolute;
+  left: -26px; top: 21px;
+  width: 11px; height: 11px;
+  border-radius: 50%;
+  background: var(--teal);
+  box-shadow: 0 0 16px 3px rgba(111, 227, 214, .4);
+}
+.journey-node[data-kind="leaf"]::before {
+  left: -23px;
+  width: 5px; height: 5px;
+  background: #9db6d6;
+  box-shadow: none;
+}
+.journey-node[data-visited="true"]::before { background: var(--violet); }
+
+.journey-node .label {
+  font-family: var(--read);
+  font-weight: 300;
+  font-size: 17px;
+  line-height: 1.35;
+  color: var(--star);
+}
+.journey-node[data-kind="leaf"] .label { font-size: 14.5px; color: var(--star-dim); }
+.journey-node .detail {
+  margin-top: 5px;
+  font-family: var(--read);
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--star-dim);
+}
+.journey-leaves { padding-left: 20px; }
+
+@media (max-width: 760px) {
+  .tree-hud, .tree-tools { display: none; }
+}

@@ -1,0 +1,72 @@
+name: response-nlp
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: response_nlp
+    ports:
+      - "5433:5432"   # 5433 on the host: 5432 is taken by local PostgreSQL
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # The api service waits on this, so it cannot race the database to
+      # "accepting connections" and crash-loop on first boot.
+      test: ["CMD-SHELL", "pg_isready -U postgres -d response_nlp"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    ports:
+      - "6380:6379"   # 6380: avoid a local Redis on 6379
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/response_nlp
+    # Migrations run as their own one-shot service rather than in the api
+    # container's entrypoint. With several api replicas, an entrypoint migration
+    # means N processes racing to apply the same DDL.
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+
+  api:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/response_nlp
+      REDIS_URL: redis://redis:6379/0
+      ENVIRONMENT: local
+      LOG_FORMAT: console
+    ports:
+      - "8001:8001"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8001/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  postgres_data:
+  redis_data:

@@ -1,0 +1,130 @@
+"use client";
+
+/**
+ * DISCOVER — the wordmark and the topic portal.
+ *
+ * The input is deliberately not a composer: no bubble, no rounded box, no
+ * send glyph. It is a line of light you write above and then step through.
+ */
+
+import { AnimatePresence, motion } from "framer-motion";
+import { useRef, useState } from "react";
+
+const EXAMPLES = [
+  "How does an LLM work?",
+  "How a compiler turns text into machine code",
+  "What actually happens in a distributed transaction",
+];
+
+const rise = {
+  hidden: { opacity: 0, y: 22, filter: "blur(10px)" },
+  show: { opacity: 1, y: 0, filter: "blur(0px)" },
+  gone: { opacity: 0, y: -18, filter: "blur(12px)" },
+};
+
+export function Hero({
+  value,
+  onChange,
+  onSubmit,
+  disabled,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  onSubmit: () => void;
+  disabled: boolean;
+}) {
+  const [focused, setFocused] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const ready = value.trim().length > 1;
+
+  return (
+    <>
+      <motion.header
+        className="hero"
+        initial="hidden"
+        animate="show"
+        exit="gone"
+        variants={rise}
+        transition={{ duration: 1.1, ease: [0.16, 1, 0.3, 1], staggerChildren: 0.09 }}
+      >
+        <motion.p className="hero-eyebrow" variants={rise}>
+          Think Tree
+        </motion.p>
+        <motion.h1 className="hero-title" variants={rise}>
+          Learn deep.
+        </motion.h1>
+        <motion.p className="hero-lede" variants={rise}>
+          Turn any question into a world of understanding.
+        </motion.p>
+      </motion.header>
+
+      <motion.form
+        className="portal"
+        data-active={focused || ready}
+        data-ready={ready}
+        initial={{ opacity: 0, y: 26 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: 20, filter: "blur(10px)" }}
+        transition={{ duration: 1.2, delay: 0.35, ease: [0.16, 1, 0.3, 1] }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSubmit();
+        }}
+      >
+        <div className="portal-field">
+          <label className="sr-only" htmlFor="topic">
+            What do you want to understand?
+          </label>
+          <input
+            id="topic"
+            ref={input}
+            className="portal-input"
+            type="text"
+            maxLength={500}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="What do you want to understand?"
+            value={value}
+            disabled={disabled}
+            onChange={(e) => onChange(e.target.value)}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+          />
+        </div>
+
+        <div className="portal-rule" />
+        <div className="portal-glow" />
+
+        <button className="portal-go" type="submit" data-ready={ready} disabled={!ready || disabled}>
+          <span>Begin journey</span>
+          <span className="arrow" aria-hidden="true">
+            →
+          </span>
+        </button>
+
+        <AnimatePresence>
+          {!ready && (
+            <motion.p
+              className="portal-hint"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.5 }}
+            >
+              Try{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  onChange(EXAMPLES[0]);
+                  input.current?.focus();
+                }}
+              >
+                {EXAMPLES[0]}
+              </button>
+            </motion.p>
+          )}
+        </AnimatePresence>
+      </motion.form>
+    </>
+  );
+}
