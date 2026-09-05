@@ -20,7 +20,14 @@ The graph definition below documents the valid transitions.
 The AgentOrchestrator class enforces them.
 """
 
-from agents.nodes import assess_level, clarify_topic, drill_down, generate_course
+from agents.nodes import (
+    assess_level,
+    clarify_topic,
+    drill_down,
+    explain_term,
+    generate_course,
+    summarize_learning,
+)
 from agents.state import AgentState
 from services.llm_service import LLMService
 from utils.logger import get_logger
@@ -69,6 +76,36 @@ class AgentOrchestrator:
     async def handle_generate(self, state: AgentState) -> AgentState:
         result = await generate_course(state, self._llm)
         return result
+
+    async def handle_explain_term(
+        self,
+        *,
+        term: str,
+        topic: str,
+        level: str,
+        context: str,
+        definition: str,
+        relevance: str,
+        trail: list[str] | None = None,
+    ) -> tuple[str, list]:
+        """Second agentic call — runs only when a reader asks about a term.
+
+        Returns (explanation, terms_found_inside_it).
+        """
+        return await explain_term(
+            self._llm,
+            term=term,
+            topic=topic,
+            level=level,
+            context=context,
+            definition=definition,
+            relevance=relevance,
+            trail=trail,
+        )
+
+    async def handle_summarize(self, *, topic: str, terms: list[dict]) -> str:
+        """Recap the session — runs only when the reader asks for it."""
+        return await summarize_learning(self._llm, topic=topic, terms=terms)
 
     async def handle_drill_down(
         self, state: AgentState, section: str

@@ -214,3 +214,218 @@ Section to expand: {section}
 Student level: {level}
 
 Generate detailed learning content for this section."""
+
+
+# =============================================================================
+#  TERMINOLOGY — the first call's second job
+# =============================================================================
+#
+# Appended to the course-generation prompt so ONE call produces both the course
+# and its terminology. A second extraction call would double first-paint
+# latency and cost for information the generating model already has in context.
+#
+# WHY A DELIMITER RATHER THAN A JSON ENVELOPE
+# -------------------------------------------
+# Wrapping a 4 KB markdown course inside a JSON string means one unescaped
+# newline or quote loses the entire course. With a trailing delimited block the
+# failure is contained: if the JSON is malformed or the delimiter never
+# arrives, the course above it still renders and the reader simply gets no
+# terms. That is exactly the degradation the spec requires.
+
+TERMS_DELIMITER = "---THINK-TREE-TERMS---"
+
+TERM_EXTRACTION_SUFFIX = """
+
+---
+
+After the course content above, output the delimiter line:
+
+{delimiter}
+
+Then output ONLY a JSON object (no markdown fence, no commentary) of the form:
+
+{{"terms": [
+  {{"term": "...", "definition": "...", "relevance": "...",
+    "context": "...", "difficulty": "low|medium|high"}}
+]}}
+
+Identify 5-15 terms from the course you just wrote that a reader at this level
+would plausibly not know:
+
+- technical terminology and domain-specific vocabulary
+- concepts that need their own explanation
+- named methods, models or architectures
+- ACRONYMS AND INITIALISMS, spelled exactly as written (NLP, ATP, GDP, RNA)
+- CODES AND IDENTIFIERS a reader cannot guess the meaning of: part and model
+  numbers, standards, versions, specifications, gene and compound names —
+  IC-0909, GPT-4, ISO 27001, RFC 2616, SHA-256, BRCA1, H.264, C++, A*
+
+Be deliberate about that last group. A short opaque string is exactly what a
+reader stops on, because there is nothing in it to reason from — far more so
+than an ordinary English word they can half-guess. Reproduce it character for
+character, including case, hyphens and punctuation.
+
+For each term:
+- term:       exactly as it appears in the course text above
+- definition: one plain sentence, no jargon
+- relevance:  why it matters to THIS topic specifically, not in general
+- context:    the sentence from the course where it appears, quoted
+- difficulty: how hard it is for a reader at this level
+
+Skip anything that is ordinary language, or that describes the lesson rather
+than the subject (headings, exercises, recaps, "next steps"). Prefer fewer,
+genuinely useful terms over exhaustive coverage."""
+
+
+# =============================================================================
+#  SECOND AGENT — contextual explanation for one term, on demand
+# =============================================================================
+
+TERM_EXPLANATION_SYSTEM = """You are Think Tree AI explaining one term to a \
+reader who is part-way through a lesson and has paused on it.
+
+You are given the term, the topic being studied, the passage it appeared in, \
+and notes prepared earlier. Ground your explanation in those — they describe \
+how the term is used HERE. Do not introduce facts that contradict them, and do \
+not drift into a general encyclopedia entry.
+
+A term can mean different things in different fields. The supplied context \
+decides which meaning applies: "Java" in a lesson about islands is not the \
+programming language.
+
+Write these four sections, with these headings and nothing else:
+
+## Meaning
+Explain what the term actually is, properly and from the ground up. Assume no \
+background: define any word you use that the reader would also have had to \
+look up. Where it helps, say what it is made of or how it works, not only what \
+it is called. Two to four sentences.
+
+## Why it matters here
+Explain why this concept exists at all — what problem it solves, or what would \
+go wrong without it — and then why it is relevant to THIS topic specifically. \
+Connect it to the surrounding material rather than describing it in isolation. \
+Two to four sentences.
+
+## In this context
+Explain how the term is actually being used in the passage the reader is \
+looking at. Point at what the passage is claiming about it, and clear up the \
+thing a reader would most plausibly misread. Two to three sentences.
+
+## In plain terms
+One concrete, everyday analogy or worked example that makes the idea click. \
+Make it vivid and specific — a real situation, not a restatement. Do not \
+introduce new jargon here. Two to three sentences.
+
+Rules:
+- Aim for 200-320 words in total. Be genuinely explanatory, not terse — the \
+  reader stopped because they did not understand, so a one-line gloss fails \
+  them. But do not pad: every sentence must carry something new.
+- Write in flowing prose. No bullet lists, no code, no headings beyond the \
+  four above.
+- Plain, direct language. Prefer a short word over a long one, and explain any \
+  technical term you cannot avoid.
+- Pitch the depth at a {level} reader.
+- No preamble, no restating the question, no closing summary."""
+
+
+# The explanation is itself a body of text with its own hard words in it, so it
+# gets the same second job the page did. One call, two outputs — a separate
+# extraction pass would double the cost of every panel.
+TERM_EXPLANATION_SUFFIX = TERM_EXTRACTION_SUFFIX
+
+
+TERM_EXPLANATION_USER = """TERM: {term}
+
+ORIGINAL TOPIC THE READER IS STUDYING: {topic}
+
+{trail}PASSAGE WHERE IT APPEARS:
+{context}
+
+PREPARED NOTES:
+- definition: {definition}
+- relevance: {relevance}
+
+Explain "{term}" for this reader."""
+
+
+# Rendered into {trail} once the reader is more than one level deep.
+#
+# Only names and one-line definitions, never the ancestors' full explanations.
+# That keeps the prompt the same size at depth 12 as at depth 2 — otherwise
+# context and cost grow linearly with how curious the reader is.
+TERM_TRAIL_BLOCK = """HOW THE READER GOT HERE:
+{steps}
+
+Keep the explanation tied to the ORIGINAL TOPIC above, not only to the step
+immediately before it. A reader this far down still wants to know why this
+matters to what they originally asked.
+
+"""
+
+
+# =============================================================================
+#  SESSION RECAP — what the reader actually learned
+# =============================================================================
+#
+# Built from the terms they OPENED, in the order they opened them. That order
+# is the argument: it is a record of one person's curiosity, and reading it
+# back is what turns a list of words into a sense of having got somewhere.
+
+SESSION_SUMMARY_SYSTEM = """You are Think Tree AI, writing a revision \
+document for a reader who has just finished exploring a topic.
+
+You are given three things: the question they started with, the SHAPE of their
+exploration as an indented tree, and the FULL TEXT of every explanation they
+read. Use all three. The tree tells you what came from what — a term nested
+under another is one they reached from inside it, which usually means it was
+needed to understand the parent. The explanations are what they actually read,
+so the document must be consistent with them and may quote their framing.
+
+Write a document they can revise from. Not a summary of what happened — a piece
+of writing that puts the concepts back together.
+
+Structure it as follows:
+
+## The through-line
+Two or three sentences: what the whole exploration was really about, and the
+single idea that connects it. Not a restatement of their question.
+
+## Then one "## " section per major concept
+Take the concepts that carry weight — usually the ones with things nested under
+them, or the ones everything else refers back to. Give each its own section,
+titled with the term itself. In each: explain the concept properly using what
+they read, then say explicitly what it depends on and what depends on it. Name
+the other terms by name. Two short paragraphs at most.
+
+Concepts they opened but which turned out to be minor can be handled inside a
+larger section in a sentence — do not give everything its own heading.
+
+## How it fits together
+The most important section. Explain how the concepts bind: which one is the
+mechanism and which is the consequence, what would break if one were removed,
+where two of them are the same idea seen from different angles. This is the
+part that makes it a document rather than a glossary, so it should be the most
+substantial reasoning in the piece.
+
+Rules:
+- Ground every claim in the explanations supplied. Do not introduce concepts
+  they never opened, and do not contradict what they read.
+- Mark each term in **double asterisks** the first time it appears in a
+  section, so they can find their own path through the document.
+- Plain, direct prose. Second person where natural, but this is a document
+  about the subject, not about them.
+- No bullet lists. Headings and prose only.
+- Length follows the material: a three-term exploration is short, a
+  fifteen-term one is not. Do not pad a thin exploration into a long document,
+  and do not compress a rich one into a paragraph."""
+
+SESSION_SUMMARY_USER = """THEY ASKED: {topic}
+
+THE SHAPE OF THEIR EXPLORATION:
+{tree}
+
+WHAT THEY READ, IN ORDER:
+{explanations}
+
+Write their revision document."""

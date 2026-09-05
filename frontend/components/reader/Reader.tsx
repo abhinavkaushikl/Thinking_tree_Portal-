@@ -9,11 +9,85 @@
  */
 
 import { motion } from "framer-motion";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Inline, ReadingBlock } from "@/lib/parse";
 import type { ReaderMode } from "@/lib/store";
+import type { TermMarker } from "@/lib/api";
+import { buildTermIndex, buildTermMatcher, splitOnTerms } from "@/lib/terms";
+
+/**
+ * Term context.
+ *
+ * Passed through context rather than threaded as props because Tokens sits
+ * four levels below Reader inside Blocks, and prop-drilling a click handler
+ * through h2/h3/p/list/quote would touch every branch of the switch.
+ */
+const TermCtx = createContext<{
+  matcher: RegExp | null;
+  index: Map<string, TermMarker>;
+  activeTerm: string | null;
+  onTerm: (term: string, termId: string | null) => void;
+}>({ matcher: null, index: new Map(), activeTerm: null, onTerm: () => {} });
 
 /* ------------------------------------------------------------- inline */
+
+/**
+ * Real haptic feedback, where the device has a motor.
+ *
+ * 8ms is below the threshold where a buzz reads as an alert — it lands as the
+ * click of a key rather than a notification. Guarded because `vibrate` is
+ * absent on desktop Safari and throws on some engines when called without a
+ * user gesture, and a missing motor must never break the click.
+ */
+function tap() {
+  try {
+    navigator.vibrate?.(8);
+  } catch {
+    /* no motor, or blocked — the visual press is the whole feedback */
+  }
+}
+
+/**
+ * Renders one plain text run, marking any prepared terms inside it.
+ *
+ * The term keeps its exact surface text and its place in the sentence — it is
+ * a button only so it is keyboard-reachable and announced; visually it is the
+ * same prose, with a faint dotted underline. No link colour, no icon, no badge.
+ */
+function TextRun({ text }: { text: string }) {
+  const { matcher, index, activeTerm, onTerm } = useContext(TermCtx);
+  const { spans, rest } = splitOnTerms(text, matcher, index);
+
+  if (!spans.length) return <>{text}</>;
+
+  return (
+    <>
+      {spans.map((s, i) => (
+        <span key={i}>
+          {s.before}
+          <button
+            type="button"
+            className="term"
+            data-open={activeTerm === s.marker.term ? "true" : undefined}
+            data-difficulty={s.marker.difficulty}
+            aria-label={`Explain ${s.marker.term}`}
+            // The app draws its own cursor and sets `cursor: none !important`
+            // globally, so a browser cursor style would never show. Using the
+            // existing [data-cursor] channel means hovering a term reveals the
+            // app's own label — the affordance appears only on approach, in
+            // the design language already on the page.
+            data-cursor="Explain"
+            onPointerDown={tap}
+            onClick={() => onTerm(s.marker.term, s.marker.term_id)}
+          >
+            {s.match}
+          </button>
+        </span>
+      ))}
+      {rest}
+    </>
+  );
+}
 
 function Tokens({ tokens }: { tokens: Inline[] }) {
   return (
@@ -21,8 +95,14 @@ function Tokens({ tokens }: { tokens: Inline[] }) {
       {tokens.map((tok, i) => {
         if (tok.t === "strong") return <strong key={i}>{tok.v}</strong>;
         if (tok.t === "em") return <em key={i}>{tok.v}</em>;
+        // Code spans are left alone: a term inside `code` is a literal, and
+        // making it clickable would explain the wrong thing.
         if (tok.t === "code") return <code key={i}>{tok.v}</code>;
-        return <span key={i}>{tok.v}</span>;
+        return (
+          <span key={i}>
+            <TextRun text={tok.v} />
+          </span>
+        );
       })}
     </>
   );
@@ -112,6 +192,9 @@ export function Reader({
   onMode,
   onFont,
   onDeeper,
+  terms,
+  activeTerm,
+  onTerm,
 }: {
   title: string;
   blocks: ReadingBlock[];
@@ -122,7 +205,22 @@ export function Reader({
   onMode: (mode: ReaderMode) => void;
   onFont: (delta: number) => void;
   onDeeper: () => void;
+  /** Prepared terminology. Optional — the reader works identically without it. */
+  terms?: TermMarker[];
+  activeTerm?: string | null;
+  onTerm?: (term: string, termId: string | null) => void;
 }) {
+  // Rebuilt only when the term list changes, not on every scroll tick.
+  const termCtx = useMemo(
+    () => ({
+      matcher: buildTermMatcher(terms ?? []),
+      index: buildTermIndex(terms ?? []),
+      activeTerm: activeTerm ?? null,
+      onTerm: onTerm ?? (() => {}),
+    }),
+    [terms, activeTerm, onTerm],
+  );
+
   const [progress, setProgress] = useState(0);
   const [chromeHidden, setChromeHidden] = useState(false);
   const lastY = useRef(0);
@@ -211,7 +309,9 @@ export function Reader({
           <div className="rule" />
         </header>
 
-        <Blocks blocks={blocks} />
+        <TermCtx.Provider value={termCtx}>
+              <Blocks blocks={blocks} />
+            </TermCtx.Provider>
       </article>
 
       {canGoDeeper && (

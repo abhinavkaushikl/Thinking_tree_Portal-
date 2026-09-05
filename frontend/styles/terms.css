@@ -1,0 +1,475 @@
+/* ---------------------------------------------------------------
+   Terminology affordance
+
+   The design constraint: a marked term must read as ordinary prose.
+   No link colour, no permanent underline, no icon, no badge. The only
+   resting-state signal is a faint dotted underline that most readers
+   will not consciously register — enough to be discoverable by someone
+   looking, invisible to someone reading.
+   --------------------------------------------------------------- */
+
+/* Motion vocabulary borrowed from the rest of the app: 140ms, decelerating.
+   The press adds one curve the app did not have — a back-out overshoot — so
+   releasing a word feels like releasing a physical key rather than a fade. */
+:root {
+  /* --ease-soft is the app's own decelerating curve; reused so a term settles
+     the same way everything else on the page does. */
+  --term-ease: var(--ease-soft, cubic-bezier(.33, .8, .3, 1));
+  /* The one curve the app did not already have: a back-out overshoot, so
+     releasing a word springs rather than fades. */
+  --term-spring: cubic-bezier(.34, 1.56, .64, 1);
+
+  /* Derived from the real palette with color-mix, rather than a hand-copied
+     rgb triplet that would drift the moment --teal is retuned. */
+  --term-line:       color-mix(in srgb, var(--star, #d5e0f2) 22%, transparent);
+  --term-line-firm:  color-mix(in srgb, var(--star, #d5e0f2) 30%, transparent);
+  --term-line-live:  color-mix(in srgb, var(--teal, #6fe3d6) 75%, transparent);
+  --term-wash:       color-mix(in srgb, var(--teal, #6fe3d6) 10%, transparent);
+  --term-wash-press: color-mix(in srgb, var(--teal, #6fe3d6) 20%, transparent);
+  --term-wash-open:  color-mix(in srgb, var(--teal, #6fe3d6) 16%, transparent);
+  --term-glow:       color-mix(in srgb, var(--teal, #6fe3d6) 45%, transparent);
+
+}
+
+.term {
+  /* Strip every button default so it inherits the paragraph exactly. */
+  all: unset;
+
+  /* inline-block for two reasons: transforms do not apply to inline boxes, and
+     it stops a multi-word term breaking across a line — a term split over a
+     line wrap reads as two separate words and is awkward to aim at. */
+  display: inline-block;
+
+  /* No cursor rule: the app sets `cursor: none !important` and renders its own.
+     Hover intent is carried by [data-cursor="Explain"] on the element, which
+     the custom cursor reads and shows as a label. */
+
+  /* At rest this must read as ordinary prose. 0.22 alpha is discoverable if
+     you look for it and invisible if you are just reading. */
+  border-bottom: 1px dotted var(--term-line);
+  border-radius: 3px;
+  padding: 0 0.08em;
+  margin: 0 -0.08em;
+
+  /* Transform and background are the only animated properties: both are
+     compositor-only, so a paragraph full of terms does not cost layout on
+     every frame. */
+  transition:
+    transform 140ms var(--term-ease),
+    background-color 140ms var(--term-ease),
+    border-bottom-color 140ms var(--term-ease),
+    box-shadow 140ms var(--term-ease);
+  will-change: transform;
+}
+
+/* --- approach: the word comes forward ------------------------------- */
+
+.term:hover,
+.term:focus-visible {
+  background-color: var(--term-wash);
+  border-bottom-color: var(--term-line-live);
+  /* A hair of lift. Large enough to feel, small enough that a reader scanning
+     the line does not see the text jump. */
+  transform: translateY(-1px);
+  box-shadow: 0 2px 10px -4px var(--term-glow);
+}
+
+.term:focus-visible {
+  outline: 2px solid var(--term-glow);
+  outline-offset: 2px;
+}
+
+/* --- press: the word gives under the finger -------------------------- */
+
+.term:active {
+  transform: translateY(0) scale(0.96);
+  background-color: var(--term-wash-press);
+  /* Snap in fast, so the push registers immediately... */
+  transition-duration: 60ms;
+}
+
+/* ...and spring back out with a slight overshoot on release. Applied to the
+   non-active state so the curve runs on the way UP, which is the half that
+   carries the tactile feeling. */
+.term:not(:active) {
+  transition-timing-function: var(--term-spring);
+}
+
+/* --- open: this word owns the panel ---------------------------------- */
+
+.term[data-open="true"] {
+  background-color: var(--term-wash-open);
+  border-bottom-color: var(--term-line-live);
+  box-shadow: inset 0 -1px 0 var(--term-glow);
+}
+
+/* Difficulty is a whisper, not a badge: a slightly firmer underline on the
+   harder terms. A reader never has to decode it; it just makes the dense
+   words very slightly more present. */
+.term[data-difficulty="high"] {
+  border-bottom-style: solid;
+  border-bottom-color: var(--term-line-firm);
+}
+
+/* A reader who asked for less motion gets the colour change and nothing that
+   moves. The affordance survives; the springiness does not. */
+@media (prefers-reduced-motion: reduce) {
+  .term,
+  .term:not(:active) {
+    transition: background-color 140ms linear, border-bottom-color 140ms linear;
+    will-change: auto;
+  }
+  .term:hover,
+  .term:focus-visible,
+  .term:active {
+    transform: none;
+    box-shadow: none;
+  }
+}
+
+/* --------------------------------------------------------------- panel
+
+   A beige paper surface, deliberately opposite to the dark cosmic page.
+
+   The contrast is the point: the reader is looking at a lit void, and the
+   explanation arrives as a physical page laid over it. That reads as a
+   different KIND of thing — a note, an aside — rather than more of the same
+   interface, which is exactly the "optional layer of understanding" this
+   panel is meant to be.
+
+   Because the surface is light, everything inside it needs its own ink and
+   rules; inheriting the app's star-on-void palette would be invisible here. */
+
+.term-panel {
+  /* The app's own day-reading palette, copied by value.
+     Two deliberate choices:
+
+     1. --tp-* names, not --paper/--text. Those are real app tokens scoped to
+        .reader[data-reader]. Redefining them here would shadow them for
+        anything nested inside the panel — a collision waiting to happen.
+
+     2. Copied rather than inherited. The panel renders at page level, outside
+        the .reader element, so the scoped tokens do not reach it; and the
+        panel should stay paper even when the reader is in kindle (dark) mode,
+        because it is a note laid on the page rather than part of it. */
+  --tp-paper:      #f7f2e8;
+  --tp-paper-2:    #efe8da;
+  --tp-paper-3:    #e6ddcb;
+  --tp-text:       #29251f;
+  --tp-text-soft:  #6b6357;
+  --tp-text-faint: #948b7c;
+  --tp-hairline:   #ddd2be;
+  --tp-accent:     #8a6a3e;
+  --tp-code-bg:    #ece5d6;
+
+  /* Fixed to the right edge, not sticky.
+     The panel is a sibling of .reader inside a plain block container, so
+     `position: sticky` simply stacked it BELOW the article — `align-self`
+     needs a flex or grid parent it never had. Fixing it to the viewport gets
+     the side-by-side layout without restructuring the page's DOM, and keeps
+     the panel in place while the reader scrolls. */
+  position: fixed;
+  top: 1.75rem;
+  right: 1.75rem;
+  width: 24rem;
+  max-height: calc(100vh - 3.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1.6rem 1.5rem 2rem;
+  /* Between --z-reader (40) and --z-cursor (90): over the article, under
+     the custom cursor, which must never be occluded. */
+  z-index: 45;
+
+  background: var(--tp-paper);
+  color: var(--tp-text);
+  border: 1px solid var(--tp-hairline);
+  border-radius: 4px;
+  /* Two shadows: a tight one that seats the sheet, and a wide soft one that
+     lifts it off the void so it reads as laid on top, not cut into. */
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.28),
+    0 18px 50px -12px rgba(0, 0, 0, 0.55);
+
+  /* The reading serif, so the panel feels like prose rather than chrome. */
+  font-family: var(--read, Georgia, serif);
+  font-size: 0.95rem;
+  line-height: 1.62;
+}
+
+/* A hairline warm rule down the inside edge — the seam of a page. */
+.term-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    color-mix(in srgb, var(--tp-accent) 45%, transparent) 18%,
+    color-mix(in srgb, var(--tp-accent) 45%, transparent) 82%,
+    transparent
+  );
+  pointer-events: none;
+}
+
+.tp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1.15rem;
+  padding-bottom: 0.7rem;
+  border-bottom: 1px solid var(--tp-hairline);
+}
+
+.tp-titles {
+  min-width: 0;
+}
+
+/* The path the reader took. Every crumb is a way back, so this IS the
+   navigation — there is no separate back button to hunt for. */
+.tp-trail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem;
+  margin-bottom: 0.3rem;
+  font-family: var(--system, ui-sans-serif, sans-serif);
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+}
+
+.tp-crumb {
+  all: unset;
+  cursor: pointer;
+  color: var(--tp-text-faint);
+  padding: 0.1rem 0.2rem;
+  border-radius: 2px;
+  transition: color 140ms var(--term-ease), background-color 140ms var(--term-ease);
+}
+.tp-crumb:hover,
+.tp-crumb:focus-visible {
+  color: var(--tp-accent);
+  background: var(--tp-paper-2);
+}
+.tp-crumb:focus-visible {
+  outline: 1px solid var(--tp-accent);
+  outline-offset: 1px;
+}
+/* Separator drawn rather than typed, so it is never selectable or read out. */
+.tp-crumb:not(:last-child)::after {
+  content: "›";
+  margin-left: 0.35rem;
+  color: var(--tp-text-faint);
+  opacity: 0.6;
+}
+
+.tp-term {
+  margin: 0;
+  font-family: var(--system, ui-sans-serif, sans-serif);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--tp-accent);
+}
+
+.tp-close {
+  all: unset;
+  cursor: pointer;
+  font-size: 1.3rem;
+  line-height: 1;
+  color: var(--tp-text-faint);
+  padding: 0 0.25rem;
+  border-radius: 3px;
+  transition: color 140ms var(--term-ease), background-color 140ms var(--term-ease);
+}
+.tp-close:hover,
+.tp-close:focus-visible {
+  color: var(--tp-text);
+  background-color: var(--tp-paper-2);
+}
+.tp-close:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--tp-accent) 55%, transparent);
+  outline-offset: 1px;
+}
+
+.tp-section {
+  margin-bottom: 1.25rem;
+}
+.tp-section:last-child {
+  margin-bottom: 0;
+}
+.tp-section h4 {
+  margin: 0 0 0.35rem;
+  font-family: var(--system, ui-sans-serif, sans-serif);
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--tp-text-faint);
+}
+.tp-section p {
+  margin: 0;
+  color: var(--tp-text);
+}
+.tp-section strong {
+  font-weight: 600;
+  color: var(--tp-accent);
+}
+.tp-section code {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 0.86em;
+  padding: 0.08em 0.32em;
+  background: var(--tp-code-bg);
+  border: 1px solid var(--tp-hairline);
+  border-radius: 3px;
+}
+
+/* The analogy section reads as an aside: indented, sunk, quieter. */
+.tp-section:last-child p {
+  padding: 0.7rem 0.85rem;
+  background: var(--tp-paper-2);
+  border-left: 2px solid color-mix(in srgb, var(--tp-accent) 40%, transparent);
+  border-radius: 0 3px 3px 0;
+  color: var(--tp-text-soft);
+  font-size: 0.92rem;
+}
+
+/* Nested terms live on paper, not on the void, so they need the panel's own
+   ink rather than the page's star palette. Same shape, same press, same
+   haptic — the affordance must feel identical at every depth or the reader
+   has to learn a second interaction for the same idea. */
+.term-nested {
+  border-bottom-color: color-mix(in srgb, var(--tp-text) 26%, transparent);
+}
+.term-nested:hover,
+.term-nested:focus-visible {
+  background-color: color-mix(in srgb, var(--tp-accent) 12%, transparent);
+  border-bottom-color: var(--tp-accent);
+  box-shadow: 0 2px 8px -4px color-mix(in srgb, var(--tp-accent) 50%, transparent);
+}
+.term-nested:active {
+  background-color: color-mix(in srgb, var(--tp-accent) 22%, transparent);
+}
+
+/* A term whose home is shallower — the reader has already been offered it.
+   Fainter, and dashed rather than dotted, so the page quietly says "you have
+   seen this" without spending a label on it. Still clickable: someone who
+   skipped it by accident should not hit a dead end at the moment they
+   realise they need it. */
+.term-nested[data-known="true"] {
+  border-bottom-style: dashed;
+  border-bottom-color: color-mix(in srgb, var(--tp-text) 14%, transparent);
+}
+.term-nested[data-known="true"]:hover,
+.term-nested[data-known="true"]:focus-visible {
+  border-bottom-color: color-mix(in srgb, var(--tp-accent) 55%, transparent);
+  background-color: color-mix(in srgb, var(--tp-accent) 7%, transparent);
+}
+
+/* At the depth ceiling the panel offers a way out rather than a dead end. */
+.tp-ceiling {
+  margin: 1.4rem 0 0;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--tp-hairline);
+  font-size: 0.86rem;
+  color: var(--tp-text-soft);
+}
+.tp-promote {
+  all: unset;
+  cursor: pointer;
+  color: var(--tp-accent);
+  border-bottom: 1px solid color-mix(in srgb, var(--tp-accent) 45%, transparent);
+  transition: border-color 140ms var(--term-ease);
+}
+.tp-promote:hover,
+.tp-promote:focus-visible {
+  border-bottom-color: var(--tp-accent);
+}
+
+/* --------------------------------------------------------------- states */
+
+.tp-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+.tp-skel {
+  display: block;
+  height: 0.7rem;
+  border-radius: 3px;
+  background: linear-gradient(
+    90deg,
+    var(--tp-paper-2) 25%,
+    color-mix(in srgb, var(--tp-hairline) 85%, var(--tp-text) 6%) 37%,
+    var(--tp-paper-2) 63%
+  );
+  background-size: 400% 100%;
+  animation: tp-shimmer 1.4s ease infinite;
+}
+.tp-skel-h {
+  width: 40%;
+  height: 0.58rem;
+  margin-top: 0.55rem;
+}
+@keyframes tp-shimmer {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tp-skel { animation: none; }
+}
+
+/* Visible to screen readers only — the skeleton says nothing out loud. */
+.tp-sr {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0);
+  white-space: nowrap; border: 0;
+}
+
+.tp-error p {
+  margin: 0 0 0.75rem;
+  color: var(--tp-text-soft);
+}
+.tp-retry {
+  all: unset;
+  cursor: pointer;
+  font-family: var(--system, ui-sans-serif, sans-serif);
+  font-size: 0.78rem;
+  padding: 0.4rem 0.85rem;
+  color: var(--tp-text);
+  border: 1px solid var(--tp-hairline);
+  border-radius: 4px;
+  transition: border-color 140ms var(--term-ease), background-color 140ms var(--term-ease);
+}
+.tp-retry:hover,
+.tp-retry:focus-visible {
+  border-color: var(--tp-accent);
+  background-color: var(--tp-paper-2);
+}
+
+/* The article is deliberately NOT reflowed when the panel opens.
+   Shifting it re-wraps every line the reader is mid-sentence in, which throws
+   their eye off the word they just clicked — the one thing they were looking
+   at. The panel lays over instead, and the prose stays exactly where it was. */
+
+/* On a narrow screen the panel becomes a bottom sheet — a 24rem column beside
+   20rem of prose would leave neither readable. */
+@media (max-width: 1100px) {
+  .term-panel {
+    inset: auto 0 0 0;
+    top: auto;
+    right: 0;
+    width: 100%;
+    max-height: 60vh;
+    border: none;
+    border-top: 1px solid var(--tp-hairline);
+    border-radius: 12px 12px 0 0;
+    box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.55);
+    z-index: 40;
+  }
+  .term-panel::before { display: none; }
+}

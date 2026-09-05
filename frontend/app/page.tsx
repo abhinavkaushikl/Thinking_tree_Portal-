@@ -10,7 +10,7 @@
 
 import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "framer-motion";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { Clarify } from "@/components/Clarify";
 import { Cursor } from "@/components/Cursor";
@@ -19,6 +19,17 @@ import { Hero } from "@/components/Hero";
 import { Journey } from "@/components/tree/Journey";
 import { KnowledgeTree } from "@/components/tree/KnowledgeTree";
 import { Reader } from "@/components/reader/Reader";
+import { TermPanel, type TermPanelState } from "@/components/terms/TermPanel";
+import { TermTreeMode } from "@/components/terms/TermTreeMode";
+import { TreeModeToggle } from "@/components/terms/TreeModeToggle";
+import {
+  explainTerm,
+  fetchTermTree,
+  fetchTerms,
+  type TermMarker,
+  type TermTreeNode,
+  type TrailStep,
+} from "@/lib/api";
 import { hydratePreferences, useJourney } from "@/lib/store";
 
 /* WebGL never runs on the server, and the bundle shouldn't reach a reader
@@ -42,6 +53,126 @@ function useNarrow(breakpoint = 760) {
 
 export default function Page() {
   const s = useJourney();
+
+  /* ------------------------------------------------- terminology */
+
+  const [terms, setTerms] = useState<TermMarker[]>([]);
+  const [panel, setPanel] = useState<TermPanelState | null>(null);
+  const [treeOpen, setTreeOpen] = useState(false);
+  const [treeNodes, setTreeNodes] = useState<TermTreeNode[]>([]);
+
+  /**
+   * Refresh the map after every panel change, and when it opens.
+   *
+   * Cheap — one indexed recursive query, no LLM — and it means the map is
+   * never stale by the time the reader looks at it. Refreshing only on open
+   * would show them the tree as it was before their last two clicks.
+   */
+  useEffect(() => {
+    if (!s.sessionId || s.phase !== "reading") return;
+    let cancelled = false;
+    fetchTermTree(s.sessionId).then((t) => {
+      if (!cancelled) setTreeNodes(t.nodes);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [s.sessionId, s.phase, panel?.termId, panel?.loading]);
+
+  // Leaving the reading view closes the map with it — it describes one
+  // article, and would be about the wrong thing on the next.
+  useEffect(() => {
+    if (s.phase !== "reading") setTreeOpen(false);
+  }, [s.phase]);
+
+  // Fetched AFTER the lesson renders, never before. The reading content must
+  // not wait on terminology, and a failure here resolves to an empty list.
+  useEffect(() => {
+    if (s.phase !== "reading" || !s.sessionId) {
+      setTerms([]);
+      return;
+    }
+    let cancelled = false;
+    fetchTerms(s.sessionId).then((t) => {
+      if (!cancelled) setTerms(t);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [s.phase, s.sessionId, s.lesson?.nodeId]);
+
+  // Closing the panel when the reader navigates keeps an explanation from
+  // outliving the passage it was about.
+  useEffect(() => {
+    setPanel(null);
+  }, [s.lesson?.nodeId]);
+
+  /**
+   * Open a term — at page level, or one level deeper inside a panel.
+   *
+   * `parentTermId` is what makes this recursive: it names the node that was
+   * clicked, so the same word under two different parents stays two different
+   * nodes. Null means the click came from the page itself.
+   */
+  const askAboutTerm = useCallback(
+    async (term: string, termId: string | null = null, direction: "deeper" | "back" = "deeper") => {
+      if (!s.sessionId) return;
+
+      // The loading state keeps the trail already on screen, so the breadcrumb
+      // does not blink out and back while the next level is fetched.
+      setPanel((prev) => ({
+        term,
+        termId,
+        explanation: "",
+        loading: true,
+        error: null,
+        trail: prev?.trail ?? [],
+        terms: [],
+        depth: prev?.depth ?? 0,
+        atCeiling: false,
+        direction,
+      }));
+
+      try {
+        const res = await explainTerm(s.sessionId, term, termId);
+        setPanel({
+          term: res.term,
+          termId: res.term_id,
+          explanation: res.explanation,
+          loading: false,
+          error: null,
+          trail: res.trail,
+          terms: res.terms,
+          depth: res.depth,
+          atCeiling: res.at_ceiling,
+          direction,
+        });
+      } catch (e) {
+        // A failure here must never disturb the page behind it — the panel
+        // shows a retry and the prose is untouched.
+        setPanel((prev) => ({
+          term,
+          termId,
+          explanation: "",
+          loading: false,
+          error: e instanceof Error ? e.message : "Something went wrong.",
+          trail: prev?.trail ?? [],
+          terms: [],
+          depth: prev?.depth ?? 0,
+          atCeiling: false,
+          direction,
+        }));
+      }
+    },
+    [s.sessionId],
+  );
+
+  /** Jump to any ancestor via the breadcrumb. Enters from the left. */
+  const goToTrailStep = useCallback(
+    (step: TrailStep) => askAboutTerm(step.term, step.term_id, "back"),
+    [askAboutTerm],
+  );
+
   const narrow = useNarrow();
   const [bookHover, setBookHover] = useState(false);
 
@@ -166,9 +297,44 @@ export default function Page() {
             onMode={s.setReaderMode}
             onFont={s.adjustFont}
             onDeeper={s.deeper}
+            terms={terms}
+            activeTerm={panel?.term ?? null}
+            onTerm={askAboutTerm}
           />
         )}
       </AnimatePresence>
+
+      {s.phase === "reading" && (
+        <>
+          <TreeModeToggle
+            open={treeOpen}
+            count={treeNodes.length}
+            onToggle={() => setTreeOpen((v) => !v)}
+          />
+          <TermTreeMode
+            open={treeOpen}
+            topic={s.topic || ""}
+            sessionId={s.sessionId}
+            nodes={treeNodes}
+            onClose={() => setTreeOpen(false)}
+            onOpen={(termId, term) => {
+              // Opening from the map closes it: the explanation is the thing
+              // the reader asked for, and leaving the map over it would bury
+              // the answer under the index.
+              setTreeOpen(false);
+              askAboutTerm(term, termId);
+            }}
+          />
+        </>
+      )}
+
+      <TermPanel
+        state={panel}
+        onClose={() => setPanel(null)}
+        onRetry={() => panel && askAboutTerm(panel.term, panel.termId)}
+        onTerm={askAboutTerm}
+        onTrail={goToTrailStep}
+      />
 
       {s.phase === "explore" && s.tree && !narrow && (
         <div className="tree-hud">

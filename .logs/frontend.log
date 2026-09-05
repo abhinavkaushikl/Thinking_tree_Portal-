@@ -1,0 +1,45 @@
++ cd /Users/abhinavkaushik/Think_tree.AI/frontend
++ exec npm run dev
+
+> think-tree-frontend@0.1.0 dev
+> next dev -p 3000
+
+  ▲ Next.js 14.2.35
+  - Local:        http://localhost:3000
+
+ ✓ Starting...
+ ✓ Ready in 1557ms
+ ○ Compiling / ...
+ ✓ Compiled / in 4.4s (2075 modules)
+ GET / 200 in 4647ms
+ GET / 200 in 38ms
+ GET / 200 in 45ms
+(node:56528) [DEP0060] DeprecationWarning: The `util._extend` API is deprecated. Please use Object.assign() instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ GET / 200 in 180ms
+ GET / 200 in 77ms
+ ✓ Compiled in 588ms (1965 modules)
+ GET / 200 in 243ms
+ GET / 200 in 59ms
+ GET / 200 in 73ms
+ ✓ Compiled in 902ms (1965 modules)
+ GET / 200 in 98ms
+ GET / 200 in 47ms
+ GET / 200 in 49ms
+ GET / 200 in 39ms
+ GET / 200 in 40ms
+ ✓ Compiled in 355ms (1979 modules)
+ ✓ Compiled in 255ms (1965 modules)
+ GET / 200 in 77ms
+ ✓ Compiled in 246ms (1979 modules)
+ ✓ Compiled in 211ms (1979 modules)
+ GET / 200 in 165ms
+ ✓ Compiled /_not-found in 495ms (1968 modules)
+ GET /_next/static/css/app/layout.css?v=1788562329581 404 in 520ms
+ GET /_next/static/chunks/webpack.js?v=1788562329581 404 in 520ms
+ GET /_next/static/chunks/main-app.js?v=1788562329581 404 in 519ms
+ GET /_next/static/chunks/app-pages-internals.js 404 in 10ms
+ GET /_next/static/chunks/app/page.js 404 in 8ms
+ GET / 200 in 75ms
+ GET / 200 in 14ms
+[?25h

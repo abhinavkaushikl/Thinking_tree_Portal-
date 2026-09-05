@@ -1,0 +1,77 @@
++ cd /Users/abhinavkaushik/Think_tree.AI
++ exec /Users/abhinavkaushik/Think_tree.AI/.venv/bin/uvicorn main:app --host 127.0.0.1 --port 8000
+[03:29:07] utils.config_loader - INFO - Configuration loaded from config.yaml
+INFO:     Started server process [56502]
+INFO:     Waiting for application startup.
+[03:29:07] api.app - INFO - Starting Think Tree AI...
+[03:29:07] services.cache_service - INFO - Cache service initialized: redis://localhost:6379/0
+[03:29:07] services.llm_service - INFO - LLM service initialized: model=openai/gpt-oss-120b, max_concurrent=50
+[03:29:07] services.generation_service - INFO - Connected to PostgreSQL for generation history
+[03:29:07] api.app - INFO - All services initialized
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:56673 - "GET /api/v1/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56701 - "GET / HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:56702 - "GET /favicon.ico HTTP/1.1" 404 Not Found
+[03:29:57] services.session_service - INFO - Session created: dce16b17-4f3c-4e1d-b5fe-409180037c6f
+INFO:     127.0.0.1:56720 - "POST /api/v1/sessions HTTP/1.1" 200 OK
+[03:29:58] services.llm_service - INFO - Cache SET for key llm:6657cf345245e248
+INFO:     127.0.0.1:56722 - "POST /api/v1/sessions/dce16b17-4f3c-4e1d-b5fe-409180037c6f/topic HTTP/1.1" 200 OK
+[03:30:03] services.llm_service - INFO - Cache SET for key llm:e08a7ab4e4149cb1
+[03:30:08] services.llm_service - INFO - Cache SET for key llm:3cebca2ae5da4dfd
+[03:30:08] services.term_parser - INFO - Parsed 9 terms from generation (4671 chars of course)
+[03:30:08] services.generation_service - INFO - Recorded generation 81131f47-53a9-4d24-a6bc-e531e6820230 (session dce16b17-4f3c-4e1d-b5fe-409180037c6f, parent root)
+[03:30:08] services.generation_service - INFO - Recorded 9 terms for generation 81131f47-53a9-4d24-a6bc-e531e6820230
+INFO:     127.0.0.1:56727 - "POST /api/v1/sessions/dce16b17-4f3c-4e1d-b5fe-409180037c6f/clarify HTTP/1.1" 200 OK
+[03:30:19] services.llm_service - INFO - Cache SET for key llm:872b9807bcdee564
+[03:30:19] services.generation_service - INFO - Recorded generation b5af72eb-07d8-4f3d-8e96-330edd7e9d36 (session dce16b17-4f3c-4e1d-b5fe-409180037c6f, parent 81131f47-53a9-4d24-a6bc-e531e6820230)
+INFO:     127.0.0.1:56735 - "POST /api/v1/sessions/dce16b17-4f3c-4e1d-b5fe-409180037c6f/drill-down HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56738 - "GET /api/v1/sessions/dce16b17-4f3c-4e1d-b5fe-409180037c6f/terms HTTP/1.1" 200 OK
+[03:32:25] services.session_service - INFO - Session created: e1f50ae6-7eda-415d-ab25-fbe13d10da24
+INFO:     127.0.0.1:56765 - "POST /api/v1/sessions HTTP/1.1" 200 OK
+[03:32:25] services.llm_service - INFO - Cache HIT for key llm:6657cf345245e248
+INFO:     127.0.0.1:56766 - "POST /api/v1/sessions/e1f50ae6-7eda-415d-ab25-fbe13d10da24/topic HTTP/1.1" 200 OK
+[03:32:32] services.llm_service - INFO - Cache HIT for key llm:e08a7ab4e4149cb1
+[03:32:32] services.llm_service - INFO - Cache HIT for key llm:3cebca2ae5da4dfd
+[03:32:32] services.term_parser - INFO - Parsed 9 terms from generation (4671 chars of course)
+[03:32:32] services.generation_service - INFO - Recorded generation 0bcce8d7-ae78-4986-be4e-aa232d1e2fe6 (session e1f50ae6-7eda-415d-ab25-fbe13d10da24, parent root)
+[03:32:32] services.generation_service - INFO - Recorded 9 terms for generation 0bcce8d7-ae78-4986-be4e-aa232d1e2fe6
+INFO:     127.0.0.1:56768 - "POST /api/v1/sessions/e1f50ae6-7eda-415d-ab25-fbe13d10da24/clarify HTTP/1.1" 200 OK
+[03:32:43] services.llm_service - INFO - Cache SET for key llm:08254891587a47b5
+[03:32:43] services.generation_service - INFO - Recorded generation e741b773-9b70-4649-9a86-97fc23250bc4 (session e1f50ae6-7eda-415d-ab25-fbe13d10da24, parent 0bcce8d7-ae78-4986-be4e-aa232d1e2fe6)
+INFO:     127.0.0.1:56770 - "POST /api/v1/sessions/e1f50ae6-7eda-415d-ab25-fbe13d10da24/drill-down HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56773 - "GET /api/v1/sessions/e1f50ae6-7eda-415d-ab25-fbe13d10da24/terms HTTP/1.1" 200 OK
+[03:34:23] services.session_service - INFO - Session created: aec90f41-cc33-4825-babe-a792f61f4102
+INFO:     127.0.0.1:56797 - "POST /api/v1/sessions HTTP/1.1" 200 OK
+[03:34:23] services.llm_service - INFO - Cache HIT for key llm:6657cf345245e248
+INFO:     127.0.0.1:56800 - "POST /api/v1/sessions/aec90f41-cc33-4825-babe-a792f61f4102/topic HTTP/1.1" 200 OK
+[03:34:30] services.llm_service - INFO - Cache HIT for key llm:e08a7ab4e4149cb1
+[03:34:30] services.llm_service - INFO - Cache HIT for key llm:3cebca2ae5da4dfd
+[03:34:30] services.term_parser - INFO - Parsed 9 terms from generation (4671 chars of course)
+[03:34:30] services.generation_service - INFO - Recorded generation b343b7d4-8133-4f7c-ac84-3ce606d172c8 (session aec90f41-cc33-4825-babe-a792f61f4102, parent root)
+[03:34:30] services.generation_service - INFO - Recorded 9 terms for generation b343b7d4-8133-4f7c-ac84-3ce606d172c8
+INFO:     127.0.0.1:56802 - "POST /api/v1/sessions/aec90f41-cc33-4825-babe-a792f61f4102/clarify HTTP/1.1" 200 OK
+[03:34:31] services.llm_service - INFO - Cache HIT for key llm:872b9807bcdee564
+[03:34:31] services.generation_service - INFO - Recorded generation b7b45361-637e-494f-961f-de4893df5721 (session aec90f41-cc33-4825-babe-a792f61f4102, parent b343b7d4-8133-4f7c-ac84-3ce606d172c8)
+INFO:     127.0.0.1:56804 - "POST /api/v1/sessions/aec90f41-cc33-4825-babe-a792f61f4102/drill-down HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56806 - "GET /api/v1/sessions/aec90f41-cc33-4825-babe-a792f61f4102/terms HTTP/1.1" 200 OK
+[03:44:04] services.session_service - INFO - Session created: 483d3cff-ff84-45c1-b1ac-14f7f9398928
+INFO:     127.0.0.1:56915 - "POST /api/v1/sessions HTTP/1.1" 200 OK
+[03:44:05] services.llm_service - INFO - Cache SET for key llm:9807b1a09ed068b7
+INFO:     127.0.0.1:56917 - "POST /api/v1/sessions/483d3cff-ff84-45c1-b1ac-14f7f9398928/topic HTTP/1.1" 200 OK
+[03:44:10] services.llm_service - INFO - Cache SET for key llm:16a5db9675bfb9e9
+[03:44:15] services.llm_service - INFO - Cache SET for key llm:33a70a17a3799f17
+[03:44:15] services.term_parser - INFO - Parsed 8 terms from generation (4340 chars of course)
+[03:44:15] services.generation_service - INFO - Recorded generation ffe35b6d-5cdb-4e20-a869-1f36109d49f1 (session 483d3cff-ff84-45c1-b1ac-14f7f9398928, parent root)
+[03:44:15] services.generation_service - INFO - Recorded 8 terms for generation ffe35b6d-5cdb-4e20-a869-1f36109d49f1
+INFO:     127.0.0.1:56929 - "POST /api/v1/sessions/483d3cff-ff84-45c1-b1ac-14f7f9398928/clarify HTTP/1.1" 200 OK
+[03:44:22] services.llm_service - INFO - Cache SET for key llm:f6832aca47e81e7d
+[03:44:22] services.generation_service - INFO - Recorded generation 80ea8c77-abea-48b6-8a21-eba6fafe5f7c (session 483d3cff-ff84-45c1-b1ac-14f7f9398928, parent ffe35b6d-5cdb-4e20-a869-1f36109d49f1)
+INFO:     127.0.0.1:56936 - "POST /api/v1/sessions/483d3cff-ff84-45c1-b1ac-14f7f9398928/drill-down HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56938 - "GET /api/v1/sessions/483d3cff-ff84-45c1-b1ac-14f7f9398928/terms HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+[03:51:02] api.app - INFO - Shutting down...
+[03:51:02] api.app - INFO - Shutdown complete
+INFO:     Application shutdown complete.
+INFO:     Finished server process [56502]

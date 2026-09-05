@@ -23,8 +23,22 @@ Each call:
 from fastapi import APIRouter, Depends, HTTPException
 
 from agents.graph import AgentOrchestrator
-from api.dependencies import get_cache, get_orchestrator, get_session_service
+from services.generation_service import GenerationService
+from services.prompt_validator import prompt_validator
+from api.dependencies import (
+    get_cache,
+    get_generation_service,
+    get_orchestrator,
+    get_session_service,
+)
 from models.schemas import (
+    ExplainTermResponse,
+    TermMarker,
+    SessionSummaryResponse,
+    TermsResponse,
+    TermTreeNode,
+    TermTreeResponse,
+    TrailStep,
     ClarifyRequest,
     ClarifyResponse,
     CourseResponse,
@@ -36,6 +50,13 @@ from models.schemas import (
 from services.cache_service import CacheService
 from services.session_service import SessionService
 from utils.config_loader import load_config
+from utils.logger import get_logger
+
+# Recorded on every generation row so a response stays attributable to the
+# model that produced it after the config has moved on.
+logger = get_logger(__name__)
+
+MODEL_NAME = load_config()["llm"]["model"]
 
 router = APIRouter(prefix="/api/v1")
 
@@ -89,7 +110,23 @@ async def submit_topic(
             detail=f"Invalid step. Current step: {state['step']}, expected: topic",
         )
 
-    result = await orchestrator.handle_topic(state, request.topic)
+    # Sanitize BEFORE the topic reaches the first LLM call. Kept in a service
+    # rather than the route so every future entry point gets the same
+    # treatment, and so a direct POST cannot bypass it the way a UI check can.
+    validation = prompt_validator.validate(request.topic)
+    if not validation.ok:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Could not read a topic from that input. {validation.reason}",
+        )
+    if validation.was_modified:
+        logger.info(
+            "Topic sanitized for session %s: %s",
+            session_id,
+            ", ".join(validation.changes),
+        )
+
+    result = await orchestrator.handle_topic(state, validation.cleaned)
     if result.get("error"):
         raise HTTPException(status_code=502, detail=result["error"])
 
@@ -115,6 +152,7 @@ async def submit_clarification(
     request: ClarifyRequest,
     session_svc: SessionService = Depends(get_session_service),
     orchestrator: AgentOrchestrator = Depends(get_orchestrator),
+    generations: GenerationService = Depends(get_generation_service),
 ):
     """
     Step 2: User sends clarification answers + level selection.
@@ -140,6 +178,27 @@ async def submit_clarification(
     if state.get("error"):
         raise HTTPException(status_code=502, detail=state["error"])
 
+    # The ROOT generation of this session's exploration tree: no parent, so the
+    # trigger assigns depth 0. Recording it is what makes the NLP service fire —
+    # nothing here talks to that service directly.
+    generation_id = await generations.record(
+        session_id,
+        state["topic"],
+        state["course_output"],
+        model=MODEL_NAME,
+        prompt_version=f"course@{state['level']}",
+        metadata={"level": state["level"], "step": "course"},
+    )
+    if generation_id:
+        state = {**state, "current_generation_id": generation_id}
+        # Terminology is persisted but NOT returned here — the first page
+        # renders the course alone. The frontend fetches markers separately,
+        # so a slow or failed term write never delays the reading content.
+        await generations.record_terms(
+            generation_id, _pending_terms(state)
+        )
+    state = {**state, "pending_terms": []}
+
     await session_svc.update(session_id, state)
 
     return CourseResponse(
@@ -157,6 +216,7 @@ async def drill_down_section(
     request: DrillDownRequest,
     session_svc: SessionService = Depends(get_session_service),
     orchestrator: AgentOrchestrator = Depends(get_orchestrator),
+    generations: GenerationService = Depends(get_generation_service),
 ):
     """
     Step 3+: User drills into a specific section.
@@ -174,6 +234,29 @@ async def drill_down_section(
     result = await orchestrator.handle_drill_down(state, request.section)
     if result.get("error"):
         raise HTTPException(status_code=502, detail=result["error"])
+
+    # A CHILD generation. The parent is whichever generation the user was
+    # looking at, so repeated drill-downs build a tree rather than a flat list.
+    # The client may name the parent explicitly — needed for drilling into two
+    # sections of the same course, which should produce siblings, not a chain.
+    parent_id = (
+        getattr(request, "parent_generation_id", None)
+        or state.get("current_generation_id")
+    )
+    generation_id = await generations.record(
+        session_id,
+        request.section,
+        result["course_output"],
+        model=MODEL_NAME,
+        prompt_version=f"drill_down@{state.get('level', 'beginner')}",
+        parent_generation_id=parent_id,
+        metadata={"section": request.section, "step": "drill_down"},
+    )
+    if generation_id:
+        result = {**result, "current_generation_id": generation_id}
+        # Same as the course path: persisted, never returned to the page.
+        await generations.record_terms(generation_id, _pending_terms(result))
+    result = {**result, "pending_terms": []}
 
     await session_svc.update(session_id, result)
 
@@ -202,4 +285,255 @@ async def get_session(
         level=state.get("level", ""),
         content=state.get("course_output", ""),
         error=state.get("error", ""),
+    )
+
+
+# =============================================================================
+#  Terminology endpoints
+# =============================================================================
+
+
+def _pending_terms(state) -> list:
+    """Rehydrate parsed terms from agent state for persistence."""
+    from services.term_parser import TermMetadata
+
+    return [TermMetadata(**t) for t in (state.get("pending_terms") or [])]
+
+
+@router.get(
+    "/sessions/{session_id}/terms",
+    response_model=TermsResponse,
+    summary="Terms available in the current response (markers only)",
+)
+async def get_terms(
+    session_id: str,
+    session_svc: SessionService = Depends(get_session_service),
+    generations: GenerationService = Depends(get_generation_service),
+):
+    """
+    Markers for the current response — term, difficulty and position, nothing
+    more. No definitions are returned: the reading page must stay clean, and
+    withholding them here makes rendering one inline impossible by construction.
+
+    Returns an empty list rather than an error when nothing was prepared, so a
+    terminology failure never surfaces as a broken page.
+    """
+    state = await session_svc.get(session_id)
+    if state is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    rows = await generations.get_terms(session_id)
+    return TermsResponse(
+        generation_id=state.get("current_generation_id"),
+        count=len(rows),
+        terms=[TermMarker(**r) for r in rows],
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/terms/{term}/explain",
+    response_model=ExplainTermResponse,
+    summary="Second agent — contextual explanation, and the terms inside it",
+)
+async def explain_term_endpoint(
+    session_id: str,
+    term: str,
+    term_id: str | None = None,
+    session_svc: SessionService = Depends(get_session_service),
+    orchestrator: AgentOrchestrator = Depends(get_orchestrator),
+    generations: GenerationService = Depends(get_generation_service),
+):
+    """
+    Runs ONLY when a reader asks. Never during page generation.
+
+    Returns the explanation AND the terms found inside it, so the panel is
+    itself explorable — the recursion.
+
+    `term_id` identifies exactly WHICH node was clicked. Every marker this API
+    returns carries its own id, so the client always has it. It is the
+    difference between "explain the thing I clicked" and "explain something
+    with this name somewhere in the session" — the same word can legitimately
+    exist at several places in the tree, and resolving by name alone picks an
+    arbitrary one.
+
+    Three guards keep the tree finite and cheap, all in services/term_tree:
+    a term already known shallower is linked rather than regenerated, a term in
+    the reader's own ancestry is suppressed, and the depth is capped.
+    """
+    from services.term_tree import _key, at_ceiling, resolve
+
+    state = await session_svc.get(session_id)
+    if state is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    # Resolve which node was clicked. The id is exact; the name is a fallback
+    # for callers that do not have one yet.
+    record = None
+    if term_id:
+        record = await generations.get_term_by_id(term_id)
+    if record is None:
+        record = await generations.get_term_context(session_id, term)
+    if record is None:
+        raise HTTPException(
+            status_code=404, detail=f"'{term}' was not prepared for this response"
+        )
+
+    term_id = str(record["term_id"])
+    depth = int(record.get("depth") or 0)
+    ancestors = await generations.ancestry(term_id)
+    trail = [TrailStep(term_id=a.term_id, term=a.term, depth=a.depth) for a in ancestors]
+
+    async def offer(explanation: str) -> list[TermMarker]:
+        """Terms to make clickable inside this explanation.
+
+        Its own children, PLUS every page-level term in the session.
+
+        The page-level ones are the "shallowest home wins" links, and they are
+        included here rather than stored as child rows because storing them
+        would be the duplication the rule exists to prevent. The frontend
+        matcher only marks words that actually appear in the text, so shipping
+        the whole page vocabulary costs nothing and — unlike computing the
+        links once at generation time — survives the cached path too.
+        """
+        own = await generations.get_children(term_id)
+        seen = {_key(c["term"]) for c in own} | {_key(a.term) for a in ancestors}
+        for page_term in await generations.get_terms(session_id):
+            if _key(page_term["term"]) not in seen:
+                own.append(page_term)
+        return [TermMarker(**c) for c in own]
+
+    # A stored explanation short-circuits the LLM entirely; its children are
+    # already persisted, so the whole subtree is free on revisit.
+    if record.get("explanation"):
+        return ExplainTermResponse(
+            term_id=term_id,
+            term=record["term"],
+            explanation=record["explanation"],
+            cached=True,
+            depth=depth,
+            at_ceiling=at_ceiling(depth),
+            trail=trail,
+            terms=await offer(record["explanation"]),
+        )
+
+    try:
+        explanation, found = await orchestrator.handle_explain_term(
+            term=record["term"],
+            topic=record.get("user_query") or state.get("topic", ""),
+            level=state.get("level", "beginner"),
+            context=record.get("context") or "",
+            definition=record.get("definition") or "",
+            relevance=record.get("relevance") or "",
+            trail=[a.term for a in ancestors[:-1]],
+        )
+    except Exception as e:
+        # 502, not 500: the failure is upstream, and the panel shows a retry
+        # rather than the reader losing their page.
+        logger.error("Term explanation failed for %r: %s", term, e)
+        raise HTTPException(
+            status_code=502, detail="Could not explain this term right now"
+        ) from e
+
+    await generations.save_explanation(term_id, explanation)
+
+    # --- the recursion, guarded ---
+    if found and not at_ceiling(depth):
+        decision = resolve(
+            [t.term for t in found],
+            ancestry=ancestors,
+            known=await generations.session_term_index(session_id),
+            current_depth=depth,
+        )
+        # Only genuinely-new terms become rows. A term that already lives
+        # shallower is offered by `offer()` instead, pointing at the node that
+        # already exists — no duplicate row, no second LLM call, ever.
+        await generations.record_child_terms(
+            str(record["generation_id"]),
+            term_id,
+            [t for t in found if t.term in decision.create],
+        )
+
+    return ExplainTermResponse(
+        term_id=term_id,
+        term=record["term"],
+        explanation=explanation,
+        depth=depth,
+        at_ceiling=at_ceiling(depth),
+        trail=trail,
+        terms=await offer(explanation) if not at_ceiling(depth) else [],
+    )
+
+
+@router.get(
+    "/sessions/{session_id}/term-tree",
+    response_model=TermTreeResponse,
+    summary="The reader's exploration map — every term they opened, as a tree",
+)
+async def get_term_tree(
+    session_id: str,
+    session_svc: SessionService = Depends(get_session_service),
+    generations: GenerationService = Depends(get_generation_service),
+):
+    """
+    Powers tree mode.
+
+    Returns PAGES and the terms the reader engaged with, as one connected
+    tree. Pages are the spine, so a term opened on page 3 sits under page 3 —
+    the map shows where you were standing when you clicked, which is the whole
+    point of drawing it.
+    """
+    state = await session_svc.get(session_id)
+    if state is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    nodes = await generations.term_tree(session_id)
+    return TermTreeResponse(
+        topic=state.get("topic", ""),
+        count=len(nodes),
+        nodes=[TermTreeNode(**n) for n in nodes],
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/summary",
+    response_model=SessionSummaryResponse,
+    summary="Recap what the reader explored this session",
+)
+async def summarize_session(
+    session_id: str,
+    session_svc: SessionService = Depends(get_session_service),
+    orchestrator: AgentOrchestrator = Depends(get_orchestrator),
+    generations: GenerationService = Depends(get_generation_service),
+):
+    """
+    On demand only, from tree mode.
+
+    Written from the terms the reader OPENED, in the order they opened them —
+    not from every term extracted. A recap of vocabulary they never looked at
+    would be a recap of the article, which they already read.
+
+    Returns an empty summary rather than an error when nothing has been
+    explored, so the button can say "nothing yet" instead of failing.
+    """
+    state = await session_svc.get(session_id)
+    if state is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    topic = state.get("topic", "")
+    terms = await generations.explored_terms(session_id)
+    if not terms:
+        return SessionSummaryResponse(topic=topic, term_count=0, summary="")
+
+    try:
+        summary = await orchestrator.handle_summarize(topic=topic, terms=terms)
+    except Exception as e:
+        # 502: the failure is upstream, and tree mode shows a retry rather
+        # than losing the map behind it.
+        logger.error("Session summary failed for %s: %s", session_id, e)
+        raise HTTPException(
+            status_code=502, detail="Could not write your recap right now"
+        ) from e
+
+    return SessionSummaryResponse(
+        topic=topic, term_count=len(terms), summary=summary
     )

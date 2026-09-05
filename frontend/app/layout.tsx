@@ -7,6 +7,8 @@ import "@/styles/cursor.css";
 import "@/styles/discover.css";
 import "@/styles/tree.css";
 import "@/styles/reader.css";
+import "@/styles/terms.css";
+import "@/styles/treemode.css";
 
 /* Literata was drawn for long-form reading on screens — it is the reason
    the Kindle mode holds up at 19px for half an hour. Archivo is the

@@ -11,10 +11,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from app.api.routes import health_router
+from app.api.routes import health_router, metrics_router, processing_router
 from app.core.config import settings
 from app.core.logging import configure_logging, get_logger, new_request_id, request_id_ctx
-from app.db.session import check_database_connection, dispose_engine
+from app.db.session import SessionFactory, check_database_connection, dispose_engine
+from app.cache import close_cache
+from app.events import EventConsumer
+from app.services.recovery_service import build_recovery_service
+from app.llm import get_provider
+from app.services.concept_processing_service import ConceptProcessingService
 
 logger = get_logger(__name__)
 
@@ -80,9 +85,45 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     else:
         logger.error("database unreachable at startup; readiness will report degraded")
 
+    consumer: EventConsumer | None = None
+    if settings.events_consumer_enabled:
+        # Runs in-process for single-node deployment. The outbox itself is
+        # safe for many consumers, so scaling out means running this same loop
+        # as separate workers with events_consumer_enabled=false on the API.
+        consumer = EventConsumer(
+            SessionFactory,
+            ConceptProcessingService(SessionFactory, get_provider()),
+            batch_size=settings.events_batch_size,
+            poll_interval=settings.events_poll_interval_seconds,
+        )
+        consumer.start()
+        app.state.consumer = consumer
+        logger.info("outbox consumer running")
+    else:
+        app.state.consumer = None
+        logger.info("outbox consumer disabled by configuration")
+
+    recovery = None
+    if settings.recovery_enabled:
+        # Sweeps once immediately: the likeliest reason this process is
+        # starting is that the previous one died holding leases.
+        recovery = build_recovery_service(SessionFactory)
+        recovery.start()
+        app.state.recovery = recovery
+        logger.info("recovery sweeper running")
+    else:
+        app.state.recovery = None
+
     yield
 
     logger.info("shutting down")
+    if recovery is not None:
+        await recovery.stop()
+    await close_cache()
+    if consumer is not None:
+        # Stopped before the engine is disposed, or in-flight handlers would
+        # fail on a closed pool during shutdown.
+        await consumer.stop()
     await dispose_engine()
 
 
@@ -114,6 +155,8 @@ def create_app() -> FastAPI:
     # Health is intentionally unversioned: probes should not have to be
     # rewritten when the API version changes.
     app.include_router(health_router)
+    app.include_router(processing_router)
+    app.include_router(metrics_router)
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(

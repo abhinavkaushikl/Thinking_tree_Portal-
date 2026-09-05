@@ -14,6 +14,19 @@ alembic>=1.14.0
 # serve them, so the sync driver is a real dependency, not a duplicate.
 psycopg[binary]>=3.2.0
 
+# --- nlp ---------------------------------------------------------------
+spacy>=3.7.0
+# The model is a package, pinned by URL so `pip install -r` is self-contained
+# and CI does not need a separate `spacy download` step (which needs network
+# access at a different point in the build and is easy to forget).
+en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+
+# --- llm ---------------------------------------------------------------
+# OpenAI-compatible client. Also speaks to Groq, Together, vLLM and Ollama via
+# LLM_BASE_URL. Not needed to run the mock provider, but pinned here so the
+# `openai` path is installable without a second requirements file.
+openai>=1.55.0
+
 # --- cache (declared now, used from the caching batch) -----------------
 redis[hiredis]>=5.2.0
 

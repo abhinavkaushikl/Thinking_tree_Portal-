@@ -78,15 +78,78 @@ async def test_root_must_have_depth_zero(session, sample_session_id):
         await _make_generation(session, sample_session_id, depth=3)
 
 
-async def test_child_cannot_have_depth_zero(session, sample_session_id):
+async def test_depth_is_derived_when_not_supplied(session, sample_session_id):
+    """The intended usage: never pass depth. The tree already knows it.
+
+    generations_enforce_tree derives it on INSERT, and eager_defaults on the
+    mapper makes the INSERT use RETURNING so the ORM sees the derived value
+    instead of keeping a stale copy.
+    """
+    root = Generation(
+        session_id=sample_session_id,
+        full_response="root",
+        user_query="q",
+        model="m",
+        prompt_version="v",
+    )
+    session.add(root)
+    await session.flush()
+
+    child = Generation(
+        session_id=sample_session_id,
+        parent_generation_id=root.generation_id,
+        full_response="child",
+        user_query="q",
+        model="m",
+        prompt_version="v",
+    )
+    session.add(child)
+    await session.flush()
+
+    grandchild = Generation(
+        session_id=sample_session_id,
+        parent_generation_id=child.generation_id,
+        full_response="grandchild",
+        user_query="q",
+        model="m",
+        prompt_version="v",
+    )
+    session.add(grandchild)
+    await session.flush()
+
+    assert (root.depth, child.depth, grandchild.depth) == (0, 1, 2)
+
+
+async def test_a_supplied_depth_is_overridden_in_the_database(
+    session, sample_session_id
+):
+    """A wrong client depth is corrected, not rejected.
+
+    This previously asserted an IntegrityError, when only the
+    root_iff_depth_zero CHECK stood behind it. The trigger now derives depth
+    BEFORE that CHECK runs, so the insert succeeds with the right value —
+    depth is a property of the tree, not client data.
+
+    Note the refresh: when the ORM supplies a column explicitly, SQLAlchemy
+    does not fetch it back, so the in-memory object keeps the value it sent
+    until refreshed. That is the argument for not passing depth at all.
+    """
     root = await _make_generation(session, sample_session_id)
-    with pytest.raises(IntegrityError):
-        await _make_generation(
-            session,
-            sample_session_id,
+
+    for claimed in (0, 7, 99):
+        child = Generation(
+            session_id=sample_session_id,
             parent_generation_id=root.generation_id,
-            depth=0,
+            depth=claimed,
+            full_response="child",
+            user_query="q",
+            model="m",
+            prompt_version="v",
         )
+        session.add(child)
+        await session.flush()
+        await session.refresh(child)
+        assert child.depth == 1, f"claimed depth {claimed} was not corrected"
 
 
 async def test_blank_response_is_rejected(session, sample_session_id):

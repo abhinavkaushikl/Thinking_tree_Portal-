@@ -19,6 +19,17 @@ export function Cursor({ enabled, override }: { enabled: boolean; override?: str
   useEffect(() => {
     document.body.dataset.cursorOn = enabled ? "true" : "false";
     if (!enabled) setLabel(null);
+
+    // Restore the native cursor when this component goes away.
+    //
+    // Without it, unmounting leaves data-cursor-on="true" on the body, so
+    // `body[data-cursor-on="true"] * { cursor: none !important }` keeps hiding
+    // the real cursor while nothing is left to draw the custom one — the page
+    // ends up with no pointer at all. That is exactly what happens entering
+    // the reading view, where `cosmic` is false and Cursor is not rendered.
+    return () => {
+      document.body.dataset.cursorOn = "false";
+    };
   }, [enabled]);
 
   useEffect(() => {

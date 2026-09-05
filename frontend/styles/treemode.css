@@ -1,0 +1,338 @@
+/* ---------------------------------------------------------------
+   Tree mode — the reader's exploration map.
+
+   Deliberately on the LEFT, opposite the explanation panel, so the two
+   halves of the interface stay spatially distinct: understanding arrives
+   on the right, the map of where you have been opens on the left.
+   --------------------------------------------------------------- */
+
+.tree-toggle {
+  all: unset;
+  position: fixed;
+  left: 1.75rem;
+  top: 50%;
+  translate: 0 -50%;
+  /* Under --z-cursor (90), over the reader (40) and level with the panel. */
+  z-index: 45;
+
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.85rem;
+
+  font-family: var(--system, ui-sans-serif, sans-serif);
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--star-dim, #9dacc7);
+
+  background: color-mix(in srgb, var(--deep, #060a17) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--star, #d5e0f2) 12%, transparent);
+  border-radius: 999px;
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+
+  transition:
+    color 140ms var(--term-ease),
+    border-color 140ms var(--term-ease),
+    background-color 140ms var(--term-ease),
+    box-shadow 140ms var(--term-ease);
+}
+
+.tree-toggle:hover,
+.tree-toggle:focus-visible {
+  color: var(--teal, #6fe3d6);
+  border-color: color-mix(in srgb, var(--teal, #6fe3d6) 55%, transparent);
+  box-shadow: 0 4px 24px -8px color-mix(in srgb, var(--teal, #6fe3d6) 60%, transparent);
+}
+.tree-toggle:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--teal, #6fe3d6) 50%, transparent);
+  outline-offset: 3px;
+}
+.tree-toggle[data-open="true"] {
+  color: var(--teal, #6fe3d6);
+  border-color: color-mix(in srgb, var(--teal, #6fe3d6) 70%, transparent);
+  background: color-mix(in srgb, var(--teal, #6fe3d6) 12%, var(--deep, #060a17));
+}
+
+.tree-toggle-glyph {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  /* The glyph is the shape of what it opens, so it reads before the label. */
+  flex: none;
+}
+.tree-toggle-glyph circle {
+  fill: currentColor;
+  stroke: none;
+}
+
+.tree-toggle-count {
+  font-size: 0.62rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--star, #d5e0f2) 10%, transparent);
+  color: var(--star-faint, #7a89a6);
+}
+
+/* Below the panel's breakpoint the toggle drops to the corner — vertically
+   centred on the left edge would sit under a thumb on a phone. */
+@media (max-width: 1100px) {
+  .tree-toggle {
+    top: auto;
+    bottom: 1.25rem;
+    translate: none;
+  }
+  .tree-toggle-label { display: none; }
+}
+
+/* --------------------------------------------------------------- the map */
+
+.tree-mode {
+  /* Ink on paper, not paper on ink.
+     The map describes the article you are reading, so it uses the reading
+     page's own stock and its own ink — the same values, copied because this
+     renders outside .reader and cannot inherit its scoped tokens. */
+  --map-paper:  #f7f2e8;
+  --map-inset:  #efe8da;
+  --map-ink:    #211d18;
+  --map-faint:  #a1968a;
+  --map-accent: #8a6a3e;
+  --map-thread: #c9bda8;
+
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: var(--map-paper);
+  color: var(--map-ink);
+  /* A faint vignette so the sheet reads as lit paper rather than a flat fill. */
+  background-image: radial-gradient(
+    120% 90% at 50% 0%,
+    transparent 55%,
+    color-mix(in srgb, var(--map-inset) 70%, transparent) 100%
+  );
+}
+
+.tidy-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  padding: 0.25rem 2rem 0;
+}
+
+.tidy {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.tidy-edge {
+  fill: none;
+  stroke: var(--map-thread);
+  stroke-linecap: round;
+}
+
+.tidy-node { cursor: default; }
+.tidy-node[data-kind="term"] { cursor: pointer; }
+
+/* A generous target: the word is small, and aiming at it should not be work. */
+.tidy-hit { fill: transparent; }
+
+/* Only a page carries an anchor — it is structure, not something you read. */
+.tidy-anchor { fill: var(--map-accent); }
+
+.tidy-label {
+  fill: var(--map-ink);
+  font-family: var(--read, Georgia, serif);
+  font-size: 15px;
+  text-anchor: middle;
+  /* The word is the target; letting it swallow the pointer would leave a dead
+     gap between the label and its hit area. */
+  pointer-events: none;
+  transition: fill 160ms var(--term-ease);
+}
+
+/* A page names a place rather than an idea: smaller, warmer, set apart. */
+.tidy-node[data-kind="page"] .tidy-label {
+  fill: var(--map-accent);
+  font-size: 13px;
+  font-style: italic;
+}
+
+/* Unopened words sit back — available, not yet visited. */
+.tidy-node[data-kind="term"]:not([data-explored]) .tidy-label {
+  fill: var(--map-faint);
+}
+
+/* The annotation mark of something you actually stopped and read. Set on the
+   type so it tracks the word's own width. */
+.tidy-label[data-underline] {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--map-accent) 55%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 5px;
+}
+
+.tidy-node[data-kind="term"]:hover .tidy-label,
+.tidy-node[data-kind="term"]:focus-visible .tidy-label { fill: var(--map-accent); }
+.tidy-node:focus-visible { outline: none; }
+.tidy-node:focus-visible .tidy-hit {
+  fill: color-mix(in srgb, var(--map-accent) 9%, transparent);
+}
+
+/* --- header ------------------------------------------------------------- */
+
+.tree-mode-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.9rem;
+  padding: 1.75rem 2rem 0.75rem;
+  flex: none;
+}
+
+.tree-mode-title {
+  margin: 0;
+  font-family: var(--read, Georgia, serif);
+  font-size: 1.2rem;
+  font-weight: 400;
+  color: var(--map-ink);
+}
+
+.tree-mode-count {
+  margin: 0;
+  flex: 1;
+  font-family: var(--read, Georgia, serif);
+  font-size: 0.9rem;
+  font-style: italic;
+  color: var(--map-faint);
+}
+
+/* The recap is an action on the map, so it sits in the header beside it —
+   not floating over the tree where it would compete with the words. */
+.tree-mode-recap {
+  all: unset;
+  cursor: pointer;
+  font-family: var(--read, Georgia, serif);
+  font-size: 0.86rem;
+  font-style: italic;
+  color: var(--map-accent);
+  padding: 0.15rem 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--map-accent) 40%, transparent);
+  transition: border-color 160ms var(--term-ease), opacity 160ms var(--term-ease);
+}
+.tree-mode-recap:hover,
+.tree-mode-recap:focus-visible {
+  border-bottom-color: var(--map-accent);
+}
+.tree-mode-recap:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--map-accent) 45%, transparent);
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+.tree-mode-recap:disabled {
+  cursor: default;
+  opacity: 0.5;
+  border-bottom-color: transparent;
+}
+
+/* --- the recap ---------------------------------------------------------- */
+
+.recap {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* No vertical centring: this is a document that scrolls, and a centred
+     block that outgrows its container clips its own top. */
+  max-width: 34rem;   /* ~70 characters on this serif */
+  margin: 0 auto;
+  padding: 0.5rem 1.5rem 2rem;
+}
+
+.doc-section {
+  margin-bottom: 1.9rem;
+}
+.doc-section:last-child {
+  margin-bottom: 0;
+}
+
+/* The heading is the concept's name, so it is set in the same serif as the
+   prose — a sans heading would make it look like interface chrome rather
+   than part of the writing. */
+.doc-section h3 {
+  margin: 0 0 0.5rem;
+  font-family: var(--read, Georgia, serif);
+  font-size: 1rem;
+  font-weight: 400;
+  font-style: italic;
+  color: var(--map-accent);
+}
+
+.recap p {
+  margin: 0 0 0.85rem;
+  font-family: var(--read, Georgia, serif);
+  font-size: 1.04rem;
+  /* Serif prose wants more leading than the sans elsewhere in the app. */
+  line-height: 1.74;
+  color: var(--map-ink);
+}
+.recap p:last-child {
+  margin-bottom: 0;
+}
+
+/* The reader's own path, picked out of the paragraph. Italic rather than bold
+   so the line colour stays even and nothing shouts. */
+.recap-term {
+  font-style: italic;
+  color: var(--map-accent);
+}
+
+.recap-error {
+  margin: 0 0 1rem;
+  font-family: var(--read, Georgia, serif);
+  font-style: italic;
+  color: var(--map-faint);
+}
+
+.tidy-swap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.tree-mode-close {
+  all: unset;
+  cursor: pointer;
+  font-size: 1.4rem;
+  line-height: 1;
+  padding: 0 0.4rem;
+  color: var(--map-faint);
+  border-radius: 4px;
+  transition: color 140ms var(--term-ease);
+}
+.tree-mode-close:hover,
+.tree-mode-close:focus-visible { color: var(--map-ink); }
+.tree-mode-close:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--map-accent) 55%, transparent);
+  outline-offset: 2px;
+}
+
+.tree-mode-hint {
+  flex: none;
+  margin: 0;
+  padding: 0.5rem 2rem 1.75rem;
+  text-align: center;
+  font-family: var(--read, Georgia, serif);
+  font-size: 0.85rem;
+  font-style: italic;
+  color: var(--map-faint);
+}
+
+@media (max-width: 1100px) {
+  .tidy-wrap { padding: 0.25rem 1rem 0; }
+  .tree-mode-head { padding: 1.25rem 1.25rem 0.5rem; }
+}

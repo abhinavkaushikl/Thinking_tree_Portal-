@@ -42,10 +42,17 @@ async def health() -> HealthResponse:
     responses={503: {"model": ReadinessResponse, "description": "A dependency is down"}},
 )
 async def readiness(response: Response) -> ReadinessResponse:
-    db_ok = await check_database_connection()
-    checks = {"database": db_ok}
+    from app.cache import get_cache
 
-    all_ok = all(checks.values())
+    db_ok = await check_database_connection()
+    redis_ok = await get_cache().ping()
+    checks = {"database": db_ok, "redis": redis_ok}
+
+    # Redis is deliberately NOT part of the readiness verdict. It is a cache;
+    # the service is fully correct without it, so a Redis outage must not pull
+    # every replica out of the load balancer. It is reported so the degradation
+    # is visible, not so it can take the service down.
+    all_ok = db_ok
     if not all_ok:
         # 503 so a load balancer removes this replica from rotation rather than
         # sending it traffic it cannot serve.

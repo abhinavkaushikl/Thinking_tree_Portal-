@@ -13,10 +13,34 @@ llm:
   provider: "groq"
   base_url: "https://api.groq.com/openai/v1"
   model: "openai/gpt-oss-120b"
+
+  # Tried in order when the one above fails for a reason another model could
+  # survive — a rate limit, a model outage, a 5xx. Not for auth or malformed
+  # requests, which fail identically everywhere and are raised at once.
+  #
+  # qwen3.8-27b sits second on purpose: it is a DIFFERENT family, so an
+  # incident that takes out gpt-oss is unlikely to take it out too. gpt-oss-20b
+  # is last as a same-family safety net — smaller, but almost certainly up if
+  # anything in that family is.
+  #
+  # NOTE: the only llama models on this account are llama-prompt-guard-2-*,
+  # which are safety classifiers, not chat models. They cannot generate a
+  # course and are deliberately not listed here.
+  fallback_models:
+    - "qwen/qwen3.8-27b"
+    - "openai/gpt-oss-20b"
   temperature: 0.7
   max_tokens: 4096
   max_concurrent: 50
   request_timeout: 30
+
+# Durable generation history, read by the Response NLP Service.
+# Optional: if unreachable the API still runs, but no concepts are extracted.
+# Override with the POSTGRES_URL environment variable.
+postgres:
+  url: "postgresql://localhost:5432/response_nlp"
+  min_size: 1
+  max_size: 5
 
 redis:
   url: "redis://localhost:6379/0"

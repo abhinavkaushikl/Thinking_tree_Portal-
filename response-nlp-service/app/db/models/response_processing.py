@@ -89,6 +89,17 @@ class ResponseProcessing(Base):
         nullable=False,
     )
 
+    # Lease held by whoever is processing this row.
+    #
+    # Without it, a worker killed mid-run leaves concept_status='processing'
+    # forever: the claim guard only lets pending/failed rows be taken, so no
+    # other worker will ever touch it and the generation is silently lost.
+    # An expiring lease makes the stuck state self-healing — recovery reclaims
+    # anything whose lease has run out, and a live worker renews as it goes.
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
     generation: Mapped[Generation] = relationship(
         "Generation", back_populates="processing", lazy="raise"
     )
@@ -109,4 +120,10 @@ class ResponseProcessing(Base):
             postgresql_where=text("concept_status IN ('pending', 'failed')"),
         ),
         Index("ix_response_processing_concept_status", "concept_status"),
+        # The recovery sweep: find expired leases without scanning the table.
+        Index(
+            "ix_response_processing_expired_lease",
+            "lease_expires_at",
+            postgresql_where=text("concept_status = 'processing'"),
+        ),
     )

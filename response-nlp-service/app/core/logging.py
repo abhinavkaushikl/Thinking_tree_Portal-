@@ -118,3 +118,17 @@ def configure_logging() -> None:
 
 def get_logger(name: str) -> logging.Logger:
     return logging.getLogger(name)
+
+
+def safe_extra(**fields: Any) -> dict[str, Any]:
+    """Build an ``extra`` dict that cannot collide with LogRecord internals.
+
+    ``logging.Logger.makeRecord`` raises KeyError — it does not warn or drop —
+    when ``extra`` carries a key that already exists on a LogRecord. So an
+    innocuous-looking ``extra={"name": ...}`` or ``{"created": ...}`` turns a
+    log statement into a crash, at the exact moment you most want the log.
+
+    Colliding keys are prefixed rather than dropped, so the value still reaches
+    the log instead of disappearing silently.
+    """
+    return {(f"ctx_{k}" if k in _RESERVED else k): v for k, v in fields.items()}

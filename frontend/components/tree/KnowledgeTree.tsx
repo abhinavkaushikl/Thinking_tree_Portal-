@@ -76,6 +76,20 @@ export function KnowledgeTree({ tree, visited, onOpen }: Props) {
     setIds(Array.from(sim.nodes.keys()));
   }, [tree, sim]);
 
+  /* Read once per frame from the wrapper, so a theme change applies without
+     remounting the simulation. */
+  const readPalette = useCallback(() => {
+    const el = wrap.current;
+    const cs = el ? getComputedStyle(el) : null;
+    const pick = (name: string, fallback: string) =>
+      (cs?.getPropertyValue(name) || "").trim() || fallback;
+    return {
+      edge: pick("--tree-edge", "140, 168, 208"),
+      lit: pick("--tree-edge-lit", "111, 227, 214"),
+      mote: pick("--tree-mote", "160, 240, 230"),
+    };
+  }, []);
+
   /* --- the frame ------------------------------------------------------ */
 
   useEffect(() => {
@@ -112,7 +126,13 @@ export function KnowledgeTree({ tree, visited, onOpen }: Props) {
       const ox = w / 2 - cx * zoom;
       const oy = h / 2 - cy * zoom;
 
-      /* --- edges --- */
+      const palette = readPalette();
+
+      /* --- edges ---
+         Colours come from CSS custom properties on the wrapper, falling back
+         to the cosmic palette. That lets tree mode restyle the same
+         simulation to beige-on-black without forking the component — one
+         layout to maintain, two skins. */
       ctx.clearRect(0, 0, w, h);
       const hotNode = hot ? sim.nodes.get(hot) : null;
       const hotLimb = hotNode ? limbOf(sim, hotNode) : null;
@@ -145,8 +165,8 @@ export function KnowledgeTree({ tree, visited, onOpen }: Props) {
         ctx.moveTo(ax, ay);
         ctx.quadraticCurveTo(qx, qy, bx, by);
         ctx.strokeStyle = lit
-          ? `rgba(111, 227, 214, ${0.55 * b.born})`
-          : `rgba(140, 168, 208, ${base * b.born})`;
+          ? `rgba(${palette.lit}, ${0.55 * b.born})`
+          : `rgba(${palette.edge}, ${base * b.born})`;
         ctx.lineWidth = (b.depth === 1 ? 1.5 : 0.9) * Math.min(zoom + 0.35, 1.5);
         ctx.stroke();
 
@@ -158,7 +178,7 @@ export function KnowledgeTree({ tree, visited, onOpen }: Props) {
           const fade = Math.sin(t * Math.PI);
           ctx.beginPath();
           ctx.arc(px, py, (lit ? 2.1 : 1.4) * Math.min(zoom + 0.4, 1.4), 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(160, 240, 230, ${(lit ? 0.75 : 0.32) * fade * b.born})`;
+          ctx.fillStyle = `rgba(${palette.mote}, ${(lit ? 0.75 : 0.32) * fade * b.born})`;
           ctx.fill();
         }
       }

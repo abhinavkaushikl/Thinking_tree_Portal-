@@ -59,6 +59,14 @@ services:
       REDIS_URL: redis://redis:6379/0
       ENVIRONMENT: local
       LOG_FORMAT: console
+      # Explicit rather than relying on the Settings default: `docker compose
+      # up` must work on a fresh clone with no API key, and that guarantee
+      # should be visible here rather than buried in config.py.
+      LLM_PROVIDER: mock
+      # The outbox consumer and recovery sweeper run in-process. To scale them
+      # out, set these false and add a worker service running the same image.
+      EVENTS_CONSUMER_ENABLED: "true"
+      RECOVERY_ENABLED: "true"
     ports:
       - "8001:8001"
     healthcheck:
@@ -66,6 +74,7 @@ services:
       interval: 15s
       timeout: 3s
       retries: 3
+    restart: unless-stopped
 
 volumes:
   postgres_data:

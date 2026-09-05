@@ -7,3 +7,7 @@ pyyaml>=6.0.0
 fastapi>=0.115.0
 uvicorn[standard]>=0.30.0
 redis[hiredis]>=5.0.0
+
+# Durable generation history in PostgreSQL, read by the Response NLP Service.
+# Optional at runtime: the API boots and serves courses without it.
+asyncpg>=0.30.0

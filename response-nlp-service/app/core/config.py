@@ -53,6 +53,47 @@ class Settings(BaseSettings):
     # config does not have to change when that lands.
     redis_url: RedisDsn = Field(default="redis://localhost:6379/0")
 
+    # --- llm -------------------------------------------------------------
+    # Defaults to the mock so a fresh clone runs the whole pipeline with no
+    # key and no network.
+    llm_provider: Literal["mock", "openai"] = "mock"
+    llm_api_key: str | None = None
+    # OpenAI-compatible. Groq: https://api.groq.com/openai/v1
+    llm_base_url: str = "https://api.openai.com/v1"
+    llm_model: str = "gpt-4o-mini"
+    llm_timeout_seconds: float = 30.0
+    llm_max_retries: int = 2
+    # Zero temperature: classification should be reproducible, not creative.
+    llm_temperature: float = 0.0
+    # The documented switch for letting the validator introduce terms that were
+    # never in the candidate list. Off by default — see llm/base.py.
+    llm_allow_expansion: bool = False
+    llm_max_candidates: int = 100
+
+    # --- events ----------------------------------------------------------
+    # The in-process outbox consumer. Disable it to run consumers as separate
+    # worker processes instead; the outbox is safe for many consumers at once
+    # (claims use FOR UPDATE SKIP LOCKED).
+    events_consumer_enabled: bool = True
+    events_poll_interval_seconds: float = 1.0
+    events_batch_size: int = 20
+    # Events stuck in `publishing` this long are returned to the queue — the
+    # recovery path for a consumer killed mid-delivery.
+    events_stale_claim_seconds: int = 300
+
+    # --- recovery --------------------------------------------------------
+    recovery_enabled: bool = True
+    recovery_interval_seconds: float = 60.0
+
+    # --- retry -----------------------------------------------------------
+    retry_max_attempts: int = 3
+    retry_base_delay: float = 0.5
+    retry_max_delay: float = 30.0
+
+    # --- cache -----------------------------------------------------------
+    cache_enabled: bool = True
+    cache_ttl_seconds: int = 3600
+
     # --- logging ---------------------------------------------------------
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     log_format: Literal["json", "console"] = "json"

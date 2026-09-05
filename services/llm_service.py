@@ -21,6 +21,7 @@ the event loop handles other requests.
 
 import asyncio
 import hashlib
+import re
 import os
 
 from dotenv import load_dotenv
@@ -50,18 +51,29 @@ class LLMService:
         if not api_key:
             raise EnvironmentError("GROQ_API_KEY not found in environment variables")
 
-        self._llm = ChatGroq(
-            api_key=api_key,
-            model=llm_config["model"],
-            temperature=llm_config["temperature"],
-            max_tokens=llm_config["max_tokens"],
+        # One client per model, built once. The chain is the primary followed
+        # by its fallbacks, in order.
+        self._models: list[str] = [llm_config["model"]] + list(
+            llm_config.get("fallback_models") or []
         )
+        self._clients: dict[str, ChatGroq] = {
+            name: ChatGroq(
+                api_key=api_key,
+                model=name,
+                temperature=llm_config["temperature"],
+                max_tokens=llm_config["max_tokens"],
+            )
+            for name in self._models
+        }
+        # Kept so anything still reaching for the single client keeps working.
+        self._llm = self._clients[self._models[0]]
         self._cache = cache
         self._semaphore = asyncio.Semaphore(llm_config.get("max_concurrent", 50))
         self._cache_ttl = config["redis"].get("cache_ttl", 86400)
         logger.info(
-            "LLM service initialized: model=%s, max_concurrent=%d",
-            llm_config["model"],
+            "LLM service initialized: model=%s, fallbacks=%s, max_concurrent=%d",
+            self._models[0],
+            self._models[1:] or "none",
             llm_config.get("max_concurrent", 50),
         )
 
@@ -88,17 +100,13 @@ class LLMService:
         except Exception as e:
             logger.warning("Cache read failed (proceeding without cache): %s", e)
 
+        messages = [
+            SystemMessage(content=system_prompt),
+            HumanMessage(content=user_prompt),
+        ]
+
         async with self._semaphore:
-            try:
-                messages = [
-                    SystemMessage(content=system_prompt),
-                    HumanMessage(content=user_prompt),
-                ]
-                response = await self._llm.ainvoke(messages)
-                result = response.content
-            except Exception as e:
-                logger.error("LLM invocation failed: %s", e)
-                raise RuntimeError(f"Failed to get response from LLM: {e}") from e
+            result = await self._invoke_with_fallback(messages)
 
         try:
             await self._cache.set(cache_key, result, ttl=self._cache_ttl)
@@ -107,3 +115,112 @@ class LLMService:
             logger.warning("Cache write failed (response still returned): %s", e)
 
         return result
+
+    # Rate limits are the expected failure on a shared tier, not an exceptional
+    # one: a long revision document is a single large request, and Groq's
+    # free-tier budget is per minute. Without a retry the reader simply sees
+    # their request fail, having done nothing wrong.
+    _TRANSIENT = ("rate limit", "rate_limit", "429", "too many requests",
+                  "timeout", "timed out", "502", "503", "504",
+                  "connection", "temporarily")
+
+    @classmethod
+    def _is_transient(cls, exc: Exception) -> bool:
+        text = str(exc).lower()
+        return any(marker in text for marker in cls._TRANSIENT)
+
+    # Failures another MODEL could survive: this one is saturated, degraded or
+    # gone. Distinct from _TRANSIENT, which is about waiting rather than moving.
+    _FALLBACK_WORTHY = ("rate limit", "rate_limit", "429", "too many requests",
+                        "quota", "model_not_found", "does not exist",
+                        "decommissioned", "over capacity", "overloaded",
+                        "500", "502", "503", "504")
+
+    @classmethod
+    def _should_fall_back(cls, exc: Exception) -> bool:
+        text = str(exc).lower()
+        return any(marker in text for marker in cls._FALLBACK_WORTHY)
+
+    async def _invoke_with_fallback(self, messages) -> str:
+        """Walk the model chain, retrying each before moving on.
+
+        Retry first, THEN fall back. A brief rate limit clears in under a
+        second, and burning that on a switch would serve a weaker model an
+        answer the primary was about to give.
+
+        The cache key does not include the model — deliberately. A correct
+        answer is a correct answer, and re-generating it because a different
+        model produced it would defeat the cache exactly when the service is
+        already struggling.
+        """
+        last: Exception | None = None
+
+        for index, name in enumerate(self._models):
+            try:
+                result = await self._invoke_with_retry(
+                    messages, client=self._clients[name]
+                )
+                if index > 0:
+                    logger.warning(
+                        "Served by fallback model %s (primary %s unavailable)",
+                        name, self._models[0],
+                    )
+                return result
+            except RuntimeError as e:
+                last = e
+                # An auth error or a malformed request fails identically on
+                # every model, so trying the rest only adds latency.
+                if not self._should_fall_back(e) or index == len(self._models) - 1:
+                    raise
+                logger.warning(
+                    "Model %s unavailable, falling back to %s: %s",
+                    name, self._models[index + 1], str(e)[:140],
+                )
+
+        raise RuntimeError(f"Failed to get response from LLM: {last}")
+
+    async def _invoke_with_retry(self, messages, attempts: int = 3, client=None) -> str:
+        """Call the model, retrying only failures a later attempt can resolve.
+
+        A malformed request or a bad key fails identically every time, so it is
+        raised immediately rather than burning the caller's latency on retries
+        that cannot succeed.
+        """
+        last: Exception | None = None
+
+        for attempt in range(1, attempts + 1):
+            try:
+                response = await (client or self._llm).ainvoke(messages)
+                return response.content
+            except Exception as e:
+                last = e
+                if not self._is_transient(e) or attempt == attempts:
+                    logger.error("LLM invocation failed: %s", e)
+                    raise RuntimeError(f"Failed to get response from LLM: {e}") from e
+
+                # Provider-suggested wait if it gave one, else 1s, 2s, 4s.
+                delay = self._retry_after(e) or 2 ** (attempt - 1)
+                logger.warning(
+                    "LLM call failed (attempt %d/%d), retrying in %.1fs: %s",
+                    attempt, attempts, delay, str(e)[:160],
+                )
+                await asyncio.sleep(delay)
+
+        raise RuntimeError(f"Failed to get response from LLM: {last}")
+
+    @staticmethod
+    def _retry_after(exc: Exception) -> float | None:
+        """Groq puts the wait in its message: 'try again in 802.5ms'.
+
+        Honouring it beats guessing — it is the one number that actually knows
+        when the token budget refills.
+        """
+        match = re.search(
+            r"try again in ([0-9.]+)\s*(ms|s)\b", str(exc), re.IGNORECASE
+        )
+        if not match:
+            return None
+        value = float(match.group(1))
+        seconds = value / 1000 if match.group(2).lower() == "ms" else value
+        # A small margin, and never long enough that the reader thinks it hung.
+        return min(seconds + 0.25, 8.0)

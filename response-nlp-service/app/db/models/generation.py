@@ -23,11 +23,20 @@ from app.db.base import Base, metadata_column
 
 if TYPE_CHECKING:
     from app.db.models.generation_concept import GenerationConcept
+    from app.db.models.generation_term import GenerationTerm
     from app.db.models.response_processing import ResponseProcessing
 
 
 class Generation(Base):
     __tablename__ = "generations"
+
+    # A BEFORE INSERT trigger derives `depth` from the parent, so the value the
+    # ORM sent is not the value the row ends up with. Without eager_defaults,
+    # SQLAlchemy keeps its own stale copy and `generation.depth` silently
+    # disagrees with the database until something refreshes it.
+    # eager_defaults makes the INSERT use RETURNING, so server-assigned values
+    # come straight back.
+    __mapper_args__ = {"eager_defaults": True}
 
     generation_id: Mapped[uuid.UUID] = mapped_column(
         PgUUID(as_uuid=True),
@@ -83,6 +92,12 @@ class Generation(Base):
     )
     concepts: Mapped[list[GenerationConcept]] = relationship(
         "GenerationConcept",
+        back_populates="generation",
+        cascade="all, delete-orphan",
+        lazy="raise",
+    )
+    terms: Mapped[list[GenerationTerm]] = relationship(
+        "GenerationTerm",
         back_populates="generation",
         cascade="all, delete-orphan",
         lazy="raise",
