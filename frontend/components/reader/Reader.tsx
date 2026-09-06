@@ -8,7 +8,7 @@
  * way as soon as the reader starts moving down the page.
  */
 
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Inline, ReadingBlock } from "@/lib/parse";
 import type { ReaderMode } from "@/lib/store";
@@ -180,6 +180,35 @@ function Blocks({ blocks }: { blocks: ReadingBlock[] }) {
   );
 }
 
+/**
+ * The page setting itself.
+ *
+ * The sheet arrives first and empty; the type lands on it afterwards, in three
+ * beats — title, the rule drawing itself underneath, then the body. That order
+ * is the whole trick: a page that appears already full reads as a screen being
+ * swapped, and a page that fills reads as something being printed for you.
+ *
+ * 130ms apart is far enough to register as a sequence and close enough that it
+ * is still one moment rather than three.
+ */
+const PAGE = {
+  dark: {},
+  lit: { transition: { delayChildren: 0.34, staggerChildren: 0.13 } },
+};
+const SET = {
+  dark: { opacity: 0, y: 12 },
+  lit: {
+    opacity: 1,
+    y: 0,
+    transition: { duration: 0.8, ease: [0.16, 1, 0.3, 1], delayChildren: 0.22 },
+  },
+};
+/* The rule draws rather than fades — it is a mark being made on the sheet. */
+const RULE = {
+  dark: { scaleX: 0 },
+  lit: { scaleX: 1, transition: { duration: 0.7, ease: [0.16, 1, 0.3, 1] } },
+};
+
 /* ------------------------------------------------------------- reader */
 
 export function Reader({
@@ -221,6 +250,7 @@ export function Reader({
     [terms, activeTerm, onTerm],
   );
 
+  const still = useReducedMotion();
   const [progress, setProgress] = useState(0);
   const [chromeHidden, setChromeHidden] = useState(false);
   const lastY = useRef(0);
@@ -267,11 +297,23 @@ export function Reader({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+      transition={{ duration: still ? 0.2 : 0.5, ease: [0.16, 1, 0.3, 1] }}
     >
       <div className="reader-progress" aria-hidden="true">
         <span style={{ transform: `scaleX(${progress})` }} />
       </div>
+
+      {/* The light the page arrives in. Blooms fast, then takes the rest of the
+          moment to clear, so the type sets as it fades rather than after. */}
+      {!still && (
+        <motion.div
+          className="reader-dawn"
+          aria-hidden="true"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: [0, 1, 0] }}
+          transition={{ duration: 1.6, times: [0, 0.18, 1], ease: [0.16, 1, 0.3, 1] }}
+        />
+      )}
 
       <div className="reader-bar" data-hidden={chromeHidden}>
         <button className="reader-back" type="button" onClick={onBack}>
@@ -302,25 +344,30 @@ export function Reader({
         </div>
       </div>
 
-      <article className="reader-article">
-        <header className="reader-chapter">
-          <p className="kicker">From your knowledge tree</p>
+      <motion.article
+        className="reader-article"
+        variants={PAGE}
+        initial={still ? false : "dark"}
+        animate="lit"
+      >
+        <motion.header className="reader-chapter" variants={SET}>
           <h1>{title}</h1>
-          <div className="rule" />
-        </header>
+          <motion.div className="rule" variants={RULE} />
+        </motion.header>
 
-        <TermCtx.Provider value={termCtx}>
-              <Blocks blocks={blocks} />
-            </TermCtx.Provider>
-      </article>
+        <motion.div className="reader-ink" variants={SET}>
+          <TermCtx.Provider value={termCtx}>
+            <Blocks blocks={blocks} />
+          </TermCtx.Provider>
+        </motion.div>
+      </motion.article>
 
       {canGoDeeper && (
         <section className="deeper">
           <div className="rule" />
           <p>Want to understand this deeper?</p>
           <button type="button" onClick={onDeeper}>
-            <span>Explore deeper</span>
-            <span aria-hidden="true">→</span>
+            Read deeper
           </button>
         </section>
       )}

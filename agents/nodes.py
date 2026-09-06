@@ -19,9 +19,20 @@ Each node:
 This is what makes them testable and scalable.
 """
 
+import hashlib
+import json
+import random
+import re
+
 from agents.state import AgentState
 from prompts.templates import (
     TERMS_DELIMITER,
+    TERM_REPAIR_SYSTEM,
+    TERM_REPAIR_USER,
+    QUESTION_LEVELS,
+    QUESTIONNAIRE_SINGLE_NOTE,
+    QUESTIONNAIRE_SYSTEM,
+    QUESTIONNAIRE_USER,
     SESSION_SUMMARY_SYSTEM,
     SESSION_SUMMARY_USER,
     TERM_EXPLANATION_SUFFIX,
@@ -97,6 +108,54 @@ async def assess_level(state: AgentState, llm: LLMService) -> AgentState:
     }
 
 
+async def _terms_or_repair(
+    llm: LLMService, parsed, *, topic: str, level: str, what: str
+):
+    """Terms from the first call, or a focused second call if they never came.
+
+    The first call is asked to write the content and then a terminology block.
+    Models differ on whether they honour the second half: the smaller fallback
+    models routinely return the content alone, which is exactly the situation
+    this runs in, because a fallback only serves when the primary is down.
+
+    The cost of not repairing is not a slightly worse page — it is a page with
+    nothing clickable at all, which is the whole feature silently absent, and
+    absent precisely when the service is already degraded. So a missing block
+    is repaired rather than accepted.
+
+    The repair output is fed back through the same parser, so the terms it
+    produces get the same validation as any other — including the check that
+    drops anything the model invented that is not actually in the text.
+    """
+    if parsed.terms:
+        return parsed.terms
+
+    if not parsed.content.strip():
+        return parsed.terms
+
+    logger.warning("No terminology in %s; asking for it separately", what)
+
+    try:
+        raw = await llm.invoke(
+            TERM_REPAIR_SYSTEM.format(level=level or "intermediate"),
+            TERM_REPAIR_USER.format(topic=topic, content=parsed.content),
+        )
+    except RuntimeError as e:
+        # The page is still perfectly readable without terms. This is a
+        # degraded feature, not a failed request.
+        logger.warning("Terminology repair failed for %s: %s", what, e)
+        return parsed.terms
+
+    repaired = parse_generation(
+        f"{parsed.content}\n{TERMS_DELIMITER}\n{raw.strip()}"
+    )
+    if repaired.terms:
+        logger.info("Recovered %d terms for %s", len(repaired.terms), what)
+    else:
+        logger.warning("Terminology repair produced nothing usable for %s", what)
+    return repaired.terms
+
+
 async def generate_course(state: AgentState, llm: LLMService) -> AgentState:
     """
     Takes topic + level + context → generates full course structure.
@@ -130,11 +189,14 @@ async def generate_course(state: AgentState, llm: LLMService) -> AgentState:
     parsed = parse_generation(raw)
     if parsed.terms_failed:
         logger.warning("Terminology block unusable for topic %r", topic)
+    terms = await _terms_or_repair(
+        llm, parsed, topic=topic, level=level, what=f"course {topic!r}"
+    )
 
     return {
         **state,
         "course_output": parsed.content,
-        "pending_terms": [t.as_dict() for t in parsed.terms],
+        "pending_terms": [t.as_dict() for t in terms],
         "step": "course",
         "error": "",
     }
@@ -193,7 +255,10 @@ async def explain_term(
     parsed = parse_generation(raw)
     if parsed.terms_failed:
         logger.warning("Terminology block unusable for term %r", term)
-    return parsed.content, parsed.terms
+    terms = await _terms_or_repair(
+        llm, parsed, topic=topic, level=level, what=f"explanation of {term!r}"
+    )
+    return parsed.content, terms
 
 
 async def drill_down(
@@ -224,11 +289,14 @@ async def drill_down(
     parsed = parse_generation(raw)
     if parsed.terms_failed:
         logger.warning("Terminology block unusable for section %r", section)
+    terms = await _terms_or_repair(
+        llm, parsed, topic=topic, level=level, what=f"section {section!r}"
+    )
 
     return {
         **state,
         "course_output": parsed.content,
-        "pending_terms": [t.as_dict() for t in parsed.terms],
+        "pending_terms": [t.as_dict() for t in terms],
         "step": "drill_down",
         "error": "",
     }
@@ -326,3 +394,242 @@ async def summarize_learning(
         len(prompt) // _CHARS_PER_TOKEN,
     )
     return await llm.invoke(SESSION_SUMMARY_SYSTEM, prompt)
+
+
+# --- Questionnaire -----------------------------------------------------------
+
+DEFAULT_QUESTION_COUNT = 10
+_DEFAULT_LEVEL = "intermediate"
+
+# Ten questions, each with four options that carry their own reasoning, plus an
+# explanation, runs well past the 4096 the prose calls are configured for. A
+# truncated document is merely short; truncated JSON is unparseable, so this
+# call buys the room rather than relying on the salvage path.
+_QUESTIONNAIRE_MAX_TOKENS = 8192
+
+
+def _extract_json(raw: str) -> dict:
+    """Pull the JSON object out of a model response.
+
+    Groq models are asked for bare JSON and usually comply, but a stray code
+    fence or a sentence of preamble is common enough that failing the whole
+    paper over it would be careless. Fences first, then the outermost braces.
+    """
+    text = raw.strip()
+
+    fenced = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
+    if fenced:
+        text = fenced.group(1).strip()
+
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+
+    start, end = text.find("{"), text.rfind("}")
+    if start != -1 and end > start:
+        try:
+            return json.loads(text[start : end + 1])
+        except json.JSONDecodeError:
+            pass
+
+    salvaged = _salvage_questions(text)
+    if salvaged:
+        logger.warning(
+            "Questionnaire response was truncated; salvaged %d complete questions",
+            len(salvaged),
+        )
+        return {"questions": salvaged}
+
+    raise ValueError("No JSON object in the response")
+
+
+def _salvage_questions(text: str) -> list[dict]:
+    """Recover the complete questions from a response that was cut off.
+
+    A long paper can run past the model's output ceiling, and the cut almost
+    always lands mid-object — which makes the whole array unparseable even
+    though the first several questions arrived intact. Losing eight good
+    questions to a ninth broken one is a worse outcome than a shorter paper,
+    so the objects are scanned off one at a time by brace depth and each is
+    parsed alone.
+    """
+    start = text.find('"questions"')
+    if start == -1:
+        return []
+    start = text.find("[", start)
+    if start == -1:
+        return []
+
+    found: list[dict] = []
+    depth = 0
+    begin = -1
+    in_string = False
+    escaped = False
+
+    for i in range(start, len(text)):
+        ch = text[i]
+
+        # Braces inside a string literal are text, not structure.
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+            continue
+
+        if ch == "{":
+            if depth == 0:
+                begin = i
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0 and begin != -1:
+                try:
+                    found.append(json.loads(text[begin : i + 1]))
+                except json.JSONDecodeError:
+                    pass
+                begin = -1
+            elif depth < 0:
+                break
+
+    return found
+
+
+def _shuffle(options: list[dict], seed: str) -> list[dict]:
+    """Reorder the options so the answer is not always in the same place.
+
+    Models park the correct answer on the second or third option far more
+    often than chance, and a reader notices that long before they notice they
+    are learning. Seeded on the question text so a given paper shuffles the
+    same way every time it is served — a reader who reloads must not find the
+    answers moved, and the Redis-cached copy must agree with a regenerated one.
+    """
+    rng = random.Random(hashlib.sha256(seed.encode()).hexdigest())
+    shuffled = list(options)
+    rng.shuffle(shuffled)
+    return shuffled
+
+
+def _clean_questions(payload: dict, valid_terms: set[str]) -> list[dict]:
+    """Validate, repair where safe, and drop what cannot be trusted.
+
+    A question with two correct answers or none is not a hard question, it is
+    a broken one, and showing it teaches the reader something false. Dropping
+    it costs one question out of ten; keeping it costs their trust in the
+    other nine.
+    """
+    out: list[dict] = []
+
+    for index, q in enumerate(payload.get("questions") or []):
+        stem = (q.get("stem") or "").strip()
+        raw_options = q.get("options") or []
+        if not stem or len(raw_options) != 4:
+            continue
+
+        options = [
+            {
+                "text": (o.get("text") or "").strip(),
+                "correct": bool(o.get("correct")),
+                "why": (o.get("why") or "").strip(),
+            }
+            for o in raw_options
+            if isinstance(o, dict)
+        ]
+        if len(options) != 4 or not all(o["text"] for o in options):
+            continue
+        if sum(o["correct"] for o in options) != 1:
+            continue
+
+        # `revise` deep-links back into the tree, so it has to name a term that
+        # is actually there. An invented one would be a dead link; better to
+        # show no link than one that goes nowhere.
+        revise = (q.get("revise") or "").strip()
+        if revise not in valid_terms:
+            revise = ""
+
+        options = _shuffle(options, f"{index}:{stem}")
+        for letter, option in zip("abcd", options):
+            option["id"] = letter
+
+        out.append(
+            {
+                "id": f"q{len(out) + 1}",
+                "stem": stem,
+                "options": options,
+                "explanation": (q.get("explanation") or "").strip(),
+                "revise": revise,
+            }
+        )
+
+    return out
+
+
+async def build_questionnaire(
+    llm: LLMService,
+    *,
+    topic: str,
+    terms: list[dict],
+    level: str,
+    count: int = DEFAULT_QUESTION_COUNT,
+    focus: str = "",
+) -> list[dict]:
+    """Set a paper from what the reader actually read.
+
+    The whole answer key — including why each wrong option is wrong — comes
+    back in this one call. Grading a choice then costs nothing, which is the
+    only way "tell me why that was wrong" can be instant and survive a rate
+    limit. Ten questions graded lazily would be eleven calls and eleven
+    chances to fail.
+
+    `level` is the reader's own choice from the start of the session. It is
+    never re-asked and never inferred from their answers.
+    """
+    rubric = QUESTION_LEVELS.get(level) or QUESTION_LEVELS[_DEFAULT_LEVEL]
+    system = QUESTIONNAIRE_SYSTEM.format(level_rubric=rubric)
+
+    if focus:
+        system += QUESTIONNAIRE_SINGLE_NOTE.format(term=focus)
+
+    prompt = QUESTIONNAIRE_USER.format(
+        topic=topic or "(no topic recorded)",
+        tree=_render_tree(terms),
+        explanations=_render_explanations(terms),
+        count=count,
+        level=level or _DEFAULT_LEVEL,
+    )
+
+    logger.info(
+        "Setting questionnaire: %d terms, level=%s, count=%d, focus=%s",
+        len(terms),
+        level or _DEFAULT_LEVEL,
+        count,
+        focus or "(whole tree)",
+    )
+
+    raw = await llm.invoke(system, prompt, max_tokens=_QUESTIONNAIRE_MAX_TOKENS)
+
+    try:
+        payload = _extract_json(raw)
+    except (ValueError, json.JSONDecodeError) as exc:
+        logger.error("Questionnaire JSON was unreadable: %s", exc)
+        raise ValueError("The model did not return a usable paper") from exc
+
+    # Models over-deliver on a count as readily as they under-deliver, and a
+    # paper whose length does not match what the reader was told is a small
+    # broken promise. Trim rather than reject: the extras are perfectly good.
+    questions = _clean_questions(payload, {t["term"] for t in terms})[:count]
+    if not questions:
+        raise ValueError("No usable questions in the response")
+
+    logger.info(
+        "Questionnaire ready: %d of %d questions survived validation",
+        len(questions),
+        len(payload.get("questions") or []),
+    )
+    return questions

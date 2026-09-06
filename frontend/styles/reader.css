@@ -43,21 +43,20 @@
   gap: 10px;
   justify-self: start;
   font-family: var(--system);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: .2em;
-  text-transform: uppercase;
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: .005em;
   color: var(--text-soft);
   transition: color var(--t-fast) var(--ease), gap var(--t-fast) var(--ease);
 }
 .reader-back:hover { color: var(--accent); gap: 14px; }
 
 .reader-where {
-  font-family: var(--system);
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: .22em;
-  text-transform: uppercase;
+  font-family: var(--read);
+  font-size: 13.5px;
+  font-weight: 400;
+  font-style: italic;
+  letter-spacing: 0;
   color: var(--text-faint);
   text-align: center;
   white-space: nowrap;
@@ -88,10 +87,9 @@
   padding: 6px 13px;
   border-radius: 999px;
   font-family: var(--system);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: .16em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: .005em;
   color: var(--text-faint);
   transition: color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
 }
@@ -114,6 +112,23 @@
 .font-steps button:disabled { opacity: .3; cursor: default; }
 .font-steps .s { font-size: 12px; }
 .font-steps .m { font-size: 16px; }
+
+/* The light the page rises into.
+
+   Sits above the article and below the bar, so the type sets underneath it as
+   it clears. Pure opacity on a fixed element — no layout, no paint churn. */
+.reader-dawn {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(
+    62% 46% at 50% 44%,
+    var(--dawn) 0%,
+    color-mix(in srgb, var(--dawn) 55%, transparent) 38%,
+    transparent 74%
+  );
+}
 
 /* Progress: a hairline, not a widget. */
 .reader-progress {
@@ -148,15 +163,6 @@
   margin-bottom: 58px;
   text-align: center;
 }
-.reader-chapter .kicker {
-  font-family: var(--system);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: .3em;
-  text-transform: uppercase;
-  color: var(--text-faint);
-  margin-bottom: 22px;
-}
 .reader-chapter h1 {
   font-family: var(--read);
   font-weight: 400;
@@ -169,6 +175,8 @@
   width: 42px; height: 1px;
   margin: 34px auto 0;
   background: var(--rule);
+  /* Drawn from the middle out when the page sets. */
+  transform-origin: 50% 50%;
 }
 
 .reader-article h2 {
@@ -273,11 +281,11 @@
 .callout .callout-label {
   display: block;
   margin-bottom: .55em;
-  font-family: var(--system);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: .24em;
-  text-transform: uppercase;
+  font-family: var(--read);
+  font-size: .78em;
+  font-weight: 500;
+  font-style: italic;
+  letter-spacing: .01em;
   color: var(--text-faint);
 }
 .callout > .callout-body > *:last-child { margin-bottom: 0; }
@@ -347,21 +355,17 @@
   color: var(--text-soft);
 }
 .deeper button {
-  display: inline-flex;
-  align-items: center;
-  gap: 14px;
-  padding: 15px 30px;
-  border: 1px solid var(--accent);
-  border-radius: 2px;
+  display: inline-block;
+  padding: 12px 2px 8px;
   font-family: var(--system);
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: .24em;
-  text-transform: uppercase;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: .005em;
   color: var(--accent);
-  transition: color var(--t-base) var(--ease), background var(--t-base) var(--ease), gap var(--t-base) var(--ease);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  transition: color var(--t-base) var(--ease), border-color var(--t-base) var(--ease);
 }
-.deeper button:hover { background: var(--accent); color: var(--paper); gap: 20px; }
+.deeper button:hover { border-bottom-color: var(--accent); }
 
 /* --------------------------------------------------------------- narrow */
 

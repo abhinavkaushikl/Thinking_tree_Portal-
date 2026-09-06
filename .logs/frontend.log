@@ -8,38 +8,80 @@
   - Local:        http://localhost:3000
 
  ✓ Starting...
- ✓ Ready in 1557ms
+ ✓ Ready in 1418ms
  ○ Compiling / ...
- ✓ Compiled / in 4.4s (2075 modules)
- GET / 200 in 4647ms
- GET / 200 in 38ms
- GET / 200 in 45ms
-(node:56528) [DEP0060] DeprecationWarning: The `util._extend` API is deprecated. Please use Object.assign() instead.
+ ✓ Compiled / in 2.4s (1978 modules)
+ GET / 200 in 2567ms
+ GET / 200 in 25ms
+(node:75958) [DEP0060] DeprecationWarning: The `util._extend` API is deprecated. Please use Object.assign() instead.
 (Use `node --trace-deprecation ...` to show where the warning was created)
- GET / 200 in 180ms
- GET / 200 in 77ms
- ✓ Compiled in 588ms (1965 modules)
- GET / 200 in 243ms
- GET / 200 in 59ms
- GET / 200 in 73ms
- ✓ Compiled in 902ms (1965 modules)
- GET / 200 in 98ms
- GET / 200 in 47ms
- GET / 200 in 49ms
- GET / 200 in 39ms
- GET / 200 in 40ms
- ✓ Compiled in 355ms (1979 modules)
- ✓ Compiled in 255ms (1965 modules)
- GET / 200 in 77ms
- ✓ Compiled in 246ms (1979 modules)
- ✓ Compiled in 211ms (1979 modules)
- GET / 200 in 165ms
- ✓ Compiled /_not-found in 495ms (1968 modules)
- GET /_next/static/css/app/layout.css?v=1788562329581 404 in 520ms
- GET /_next/static/chunks/webpack.js?v=1788562329581 404 in 520ms
- GET /_next/static/chunks/main-app.js?v=1788562329581 404 in 519ms
- GET /_next/static/chunks/app-pages-internals.js 404 in 10ms
- GET /_next/static/chunks/app/page.js 404 in 8ms
- GET / 200 in 75ms
- GET / 200 in 14ms
-[?25h
+Failed to proxy http://127.0.0.1:8000/api/v1/sessions/1ef36e5c-655b-4230-8e4e-7960ecd1e05c/drill-down Error: socket hang up
+    at Socket.socketCloseListener (node:_http_client:566:27)
+    at Socket.emit (node:events:521:24)
+    at TCP.<anonymous> (node:net:350:12) {
+  code: 'ECONNRESET'
+}
+Error: socket hang up
+    at Socket.socketCloseListener (node:_http_client:566:27)
+    at Socket.emit (node:events:521:24)
+    at TCP.<anonymous> (node:net:350:12) {
+  code: 'ECONNRESET'
+}
+ ○ Compiling /_error ...
+ ✓ Compiled /_error in 894ms (2212 modules)
+ GET / 200 in 125ms
+ ✓ Compiled in 384ms (2210 modules)
+ ✓ Compiled in 235ms (2210 modules)
+Failed to proxy http://127.0.0.1:8000/api/v1/sessions/da585824-e451-4c92-bd9f-19c8b32b3f91/drill-down Error: socket hang up
+    at Socket.socketCloseListener (node:_http_client:566:27)
+    at Socket.emit (node:events:521:24)
+    at TCP.<anonymous> (node:net:350:12) {
+  code: 'ECONNRESET'
+}
+Error: socket hang up
+    at Socket.socketCloseListener (node:_http_client:566:27)
+    at Socket.emit (node:events:521:24)
+    at TCP.<anonymous> (node:net:350:12) {
+  code: 'ECONNRESET'
+}
+ ✓ Compiled /_error in 162ms (2212 modules)
+ ✓ Compiled in 142ms (2212 modules)
+Failed to proxy http://127.0.0.1:8000/api/v1/sessions/554885e4-9b38-4628-9362-e245397137ee/drill-down Error: socket hang up
+    at Socket.socketCloseListener (node:_http_client:566:27)
+    at Socket.emit (node:events:521:24)
+    at TCP.<anonymous> (node:net:350:12) {
+  code: 'ECONNRESET'
+}
+Error: socket hang up
+    at Socket.socketCloseListener (node:_http_client:566:27)
+    at Socket.emit (node:events:521:24)
+    at TCP.<anonymous> (node:net:350:12) {
+  code: 'ECONNRESET'
+}
+ ⚠ Fast Refresh had to perform a full reload due to a runtime error.
+ ✓ Compiled in 839ms (2212 modules)
+ ⨯ app/page.tsx (439:17) @ seen
+ ⨯ ReferenceError: seen is not defined
+    at Page (./app/page.tsx:607:27)
+digest: "1086491927"
+[0m [90m 437 |[39m           view[33m=[39m{s[33m.[39mpanelView}[0m
+[0m [90m 438 |[39m           onView[33m=[39m{s[33m.[39msetPanelView}[0m
+[0m[31m[1m>[22m[39m[90m 439 |[39m           seen[33m=[39m{seen}[0m
+[0m [90m     |[39m                 [31m[1m^[22m[39m[0m
+[0m [90m 440 |[39m         [33m/[39m[33m>[39m[0m
+[0m [90m 441 |[39m[0m
+[0m [90m 442 |[39m         {s[33m.[39mphase [33m===[39m [32m"explore"[39m [33m&&[39m s[33m.[39mtree [33m&&[39m [33m![39mnarrow [33m&&[39m ([0m
+ GET / 500 in 474ms
+ ✓ Compiled in 176ms (2212 modules)
+ ⚠ Fast Refresh had to perform a full reload due to a runtime error.
+ GET / 200 in 44ms
+ ✓ Compiled in 219ms (2226 modules)
+ ✓ Compiled in 174ms (2210 modules)
+ ✓ Compiled in 202ms (2210 modules)
+ ✓ Compiled in 223ms (2224 modules)
+ ✓ Compiled in 115ms (2224 modules)
+ GET / 200 in 56ms
+ GET / 200 in 63ms
+ GET / 200 in 52ms
+ ✓ Compiled in 666ms (2224 modules)
+ ✓ Compiled in 239ms (2210 modules)

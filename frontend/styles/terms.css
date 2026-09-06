@@ -157,9 +157,21 @@
   --tp-paper-3:    #e6ddcb;
   --tp-text:       #29251f;
   --tp-text-soft:  #6b6357;
-  --tp-text-faint: #948b7c;
+  /* Both nudged to clear 4.5:1 on --tp-paper: faint carries the breadcrumbs
+     and section headings at 0.66rem, accent carries .tp-term and .tp-promote.
+     The previous #948b7c / #8a6a3e measured 3.01:1 and 4.47:1. */
+  --tp-text-faint: #756e62;
   --tp-hairline:   #ddd2be;
-  --tp-accent:     #8a6a3e;
+  --tp-accent:     #89693d;
+  /* The balloon's outline and tail. --tp-hairline is a 1.34:1 rule meant to
+     separate things that are already obviously separate; a balloon is only a
+     balloon because of its edge, so that edge has to actually be visible.
+     3.41:1 against the panel behind it and 3.12:1 against a spent balloon's
+     own fill — clears 3:1 on both sides of the line it draws. */
+  --tp-edge:       #898276;
+  /* The accent, held down far enough to still clear 4.5:1 on --tp-paper-2,
+     which is what a spent balloon is filled with. */
+  --tp-accent-on2: #816339;
   --tp-code-bg:    #ece5d6;
 
   /* Fixed to the right edge, not sticky.
@@ -221,6 +233,13 @@
   padding-bottom: 0.7rem;
   border-bottom: 1px solid var(--tp-hairline);
 }
+/* With the title gone the header is just its controls, so it stops being a
+   masthead and becomes a thin rail above the thread. */
+.term-panel:has(.tp-thread) .tp-head {
+  margin-bottom: 0.9rem;
+  padding-bottom: 0.5rem;
+  align-items: center;
+}
 
 .tp-titles {
   min-width: 0;
@@ -266,12 +285,12 @@
 
 .tp-term {
   margin: 0;
-  font-family: var(--system, ui-sans-serif, sans-serif);
-  font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
-  color: var(--tp-accent);
+  font-family: var(--read, Georgia, serif);
+  font-size: 1.18rem;
+  font-weight: 400;
+  line-height: 1.25;
+  letter-spacing: -0.008em;
+  color: var(--tp-text);
 }
 
 .tp-close {
@@ -303,10 +322,10 @@
 .tp-section h4 {
   margin: 0 0 0.35rem;
   font-family: var(--system, ui-sans-serif, sans-serif);
-  font-size: 0.66rem;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-size: 0.8rem;
+  font-weight: 500;
+  font-style: italic;
+  letter-spacing: 0.01em;
   color: var(--tp-text-faint);
 }
 .tp-section p {
@@ -386,6 +405,155 @@
 .tp-promote:hover,
 .tp-promote:focus-visible {
   border-bottom-color: var(--tp-accent);
+}
+
+/* ------------------------------------------------------------- bubbles
+
+   Bubble mode. The reference for this was a hand-drawn speech balloon; what
+   is drawn here is that idea in the panel's own materials rather than the
+   sketch itself — the same paper stock, the same hairline, the reading serif,
+   and a tail that is a clean wedge instead of a doodled curl.
+
+   The thread is the navigation. Every balloon above the live one is a step the
+   reader already took and a way back to it, which is the same job the
+   breadcrumb does in prose view — so the two are never shown together. */
+
+.tp-head-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  flex: none;
+}
+
+.tp-view {
+  all: unset;
+  cursor: pointer;
+  /* Sits in the reading voice with the rest of the panel's controls. */
+  font-family: var(--read, Georgia, serif);
+  font-size: 0.82rem;
+  font-style: italic;
+  color: var(--tp-text-faint);
+  /* A real target around a small word. */
+  min-height: 2rem;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.4rem;
+  border-radius: 3px;
+  border-bottom: 1px solid transparent;
+  transition: color 140ms var(--term-ease), border-color 140ms var(--term-ease);
+}
+.tp-view:hover,
+.tp-view:focus-visible { color: var(--tp-accent); }
+.tp-view[aria-pressed="true"] {
+  color: var(--tp-accent);
+  border-bottom-color: color-mix(in srgb, var(--tp-accent) 55%, transparent);
+}
+.tp-view:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--tp-accent) 55%, transparent);
+  outline-offset: 1px;
+}
+
+.tp-thread {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Each level steps in, so the descent is legible as a shape before it is read.
+   --indent is set per row in TermPanel and capped there. */
+.tp-bubble-row {
+  margin: 0 0 1.15rem var(--indent, 0px);
+}
+.tp-bubble-row:last-child { margin-bottom: 0; }
+
+.tp-bubble {
+  position: relative;
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.85rem 1rem 0.9rem;
+  background: var(--tp-paper);
+  border: 1px solid var(--tp-edge);
+  /* Round, but not a pill — a balloon still has to hold a paragraph.
+     The bottom-left corner tightens where the tail leaves. */
+  border-radius: 14px 14px 14px 4px;
+  /* One soft shadow, not two. The panel underneath already carries the
+     lift; stacking a second one on every balloon would read as clutter. */
+  box-shadow: 0 1px 3px rgba(41, 37, 31, 0.07);
+  text-align: left;
+}
+
+/* The tail: two stacked wedges, the outer one standing in for the border. */
+.tp-bubble[data-tail]::before,
+.tp-bubble[data-tail]::after {
+  content: "";
+  position: absolute;
+  left: 18px;
+  width: 0;
+  height: 0;
+  border: 9px solid transparent;
+  border-bottom: 0;
+}
+.tp-bubble[data-tail]::before {
+  bottom: -9px;
+  border-top-color: var(--tp-edge);
+}
+.tp-bubble[data-tail]::after {
+  bottom: -8px;
+  border-top-color: var(--bubble-fill, var(--tp-paper));
+}
+
+/* A step already taken: sunk into the page, and clickable to return to. */
+.tp-bubble[data-spent="true"] {
+  --bubble-fill: var(--tp-paper-2);
+  cursor: pointer;
+  background: var(--tp-paper-2);
+  transition: background-color 140ms var(--term-ease), border-color 140ms var(--term-ease);
+}
+.tp-bubble[data-spent="true"] .tp-bubble-term { color: var(--tp-accent-on2); }
+.tp-bubble[data-spent="true"]:hover,
+.tp-bubble[data-spent="true"]:focus-visible {
+  background: color-mix(in srgb, var(--tp-accent) 7%, var(--tp-paper-2));
+  border-color: var(--tp-accent);
+}
+.tp-bubble[data-spent="true"]:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--tp-accent) 50%, transparent);
+  outline-offset: 2px;
+}
+
+/* The word this balloon is about. Not a label above the content — it is the
+   thing being said, so it stays in the reading voice. */
+.tp-bubble-term {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-family: var(--read, Georgia, serif);
+  font-size: 0.95rem;
+  font-style: italic;
+  color: var(--tp-accent);
+}
+
+.tp-bubble-body {
+  font-family: var(--read, Georgia, serif);
+  font-size: 0.92rem;
+  line-height: 1.6;
+  color: var(--tp-text);
+}
+.tp-bubble-body p { margin: 0; }
+/* Inside a balloon the section headings are already carried by the balloon
+   itself, so they tuck up close rather than standing off as headings. */
+.tp-bubble-body .tp-section { margin-bottom: 0.7rem; }
+.tp-bubble-body .tp-section:last-child { margin-bottom: 0; }
+.tp-bubble-body .tp-section h4 { margin-bottom: 0.15rem; }
+/* The prose view sinks its last section into an aside; in a balloon that
+   second container reads as a box inside a box. */
+.tp-bubble-body .tp-section:last-child p {
+  padding: 0;
+  background: none;
+  border-left: 0;
+  border-radius: 0;
+  font-size: inherit;
+  color: var(--tp-text-soft);
+  font-style: italic;
 }
 
 /* --------------------------------------------------------------- states */

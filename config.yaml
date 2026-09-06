@@ -26,9 +26,14 @@ llm:
   # NOTE: the only llama models on this account are llama-prompt-guard-2-*,
   # which are safety classifiers, not chat models. They cannot generate a
   # course and are deliberately not listed here.
+  # Ordered by what actually serves, not by family diversity. qwen is kept
+  # because a different family is genuinely useful cover, but its tokens-per-
+  # minute allowance on this tier rejects prompts above a couple of hundred
+  # tokens ("Request too large"), so it rarely answers a real request — trying
+  # it first only adds a round trip before the model that will.
   fallback_models:
-    - "qwen/qwen3.8-27b"
-    - "openai/gpt-oss-20b"
+    - "openai/gpt-oss-20b"    # smaller, same family — reliably serves
+    - "qwen/qwen3.8-27b"      # different family; low TPM allowance here
   temperature: 0.7
   max_tokens: 4096
   max_concurrent: 50

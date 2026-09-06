@@ -59,13 +59,19 @@
   --paper-3:    #e6ddcb;
   --text:       #29251f;
   --text-soft:  #6b6357;
-  --text-faint: #948b7c;
+  /* Carries callout labels, which sit on --paper-2 as often as on --paper.
+     5.01:1 on the stock, 4.58:1 on the inset — clears the floor on both.
+     (#948b7c was 3.01:1; #756e62 cleared the stock but only made 4.14 here.) */
+  --text-faint: #6e675c;
   --rule:       #ddd2be;
   --accent:     #1f6f66;
-  --accent-2:   #8a6a3e;
+  /* 4.53:1. #8a6a3e was 4.47:1 — a hair short, and it labels callouts. */
+  --accent-2:   #89693d;
   --code-bg:    #ece5d6;
   --code-text:  #3b352c;
   --mark:       rgba(31, 111, 102, .12);
+  /* The light the page arrives in. Near-white on day stock. */
+  --dawn:       #fffdf4;
 }
 
 .reader[data-reader="kindle"] {
@@ -74,11 +80,14 @@
   --paper-3:    #2b2722;
   --text:       #ddd2bd;
   --text-soft:  #a19786;
-  --text-faint: #786f61;
+  /* 5.18:1 on the stock, 4.79:1 on --paper-2. #786f61 was 3.54:1. */
+  --text-faint: #968a79;
   --rule:       #34302a;
   --accent:     #7fc9bd;
   --accent-2:   #c2a06a;
   --code-bg:    #24211c;
   --code-text:  #cfc5b2;
   --mark:       rgba(127, 201, 189, .14);
+  /* Warm, not white — on dark stock a white bloom reads as a flashbulb. */
+  --dawn:       #6d604a;
 }

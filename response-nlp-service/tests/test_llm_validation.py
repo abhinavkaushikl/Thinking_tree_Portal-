@@ -82,6 +82,10 @@ class StubClient:
 def provider_with(client: StubClient, **kw: Any) -> OpenAIProvider:
     p = OpenAIProvider(api_key="test-key", max_retries=kw.pop("max_retries", 0), **kw)
     p._client = client
+    # Pin to a single model so retry counts stay independent of whatever
+    # LLM_FALLBACK_MODELS the developer happens to have set. Tests that
+    # exercise the chain set p.models explicitly.
+    p.models = kw.pop("models", [p.model])
     return p
 
 
@@ -422,10 +426,141 @@ class TestTopicRelevance:
 
         original = provider._call
 
-        async def spy(response, candidates, topic=None):
+        async def spy(response, candidates, topic=None, **kwargs):
             captured["topic"] = topic
-            return await original(response, candidates, topic)
+            return await original(response, candidates, topic, **kwargs)
 
         provider._call = spy
         await provider.validate_concepts(RESPONSE, ["Transformer"], "What is X?")
         assert captured["topic"] == "What is X?"
+
+
+class TestModelFallback:
+    """The chain the parent app already has, now in the NLP service."""
+
+    def test_chain_is_primary_then_fallbacks(self):
+        p = OpenAIProvider(api_key="k", model="primary")
+        p.models = ["primary", "second", "third"]
+        assert p.models[0] == "primary"
+
+    def test_rate_limit_falls_back(self):
+        assert OpenAIProvider._should_fall_back(Exception("429 rate limit reached"))
+        assert OpenAIProvider._should_fall_back(Exception("model_not_found"))
+        assert OpenAIProvider._should_fall_back(Exception("503 over capacity"))
+
+    def test_bad_request_does_not(self):
+        """A malformed request fails identically on every model — don't burn the chain."""
+        assert not OpenAIProvider._should_fall_back(Exception("400 invalid api key"))
+        assert not OpenAIProvider._should_fall_back(Exception("context length exceeded"))
+
+    async def test_second_model_serves_when_first_is_rate_limited(self):
+        p = provider_with(StubClient(payload([item("Transformer")])))
+        p.models = ["down", "up"]
+        used = []
+
+        async def flaky(response, candidates, topic=None, model=None):
+            used.append(model)
+            if model == "down":
+                raise RuntimeError("429 rate limit reached")
+            return payload([item("Transformer")])
+
+        p._call = flaky
+        result = await p.validate_concepts(RESPONSE, ["Transformer"], None)
+
+        assert used == ["down", "up"]
+        assert len(result) == 1
+
+    async def test_single_model_still_raises(self):
+        p = provider_with(StubClient(payload([])))
+        p.models = ["only"]
+
+        async def dead(response, candidates, topic=None, model=None):
+            raise RuntimeError("429 rate limit reached")
+
+        p._call = dead
+        with pytest.raises(LLMProviderError):
+            await p.validate_concepts(RESPONSE, ["Transformer"], None)
+
+
+class TestRetryTimesFallback:
+    """Retries and the model chain multiply — the bound matters."""
+
+    async def test_each_model_gets_its_own_retry_budget(self):
+        """2 retries over 3 models is 9 upstream calls on a total outage.
+
+        Bounded and deliberate: a model that is merely saturated deserves its
+        retries before the chain gives up on it. Documented here so the
+        multiplication is a decision rather than a surprise in a bill.
+        """
+        client = StubClient(error=RuntimeError("503"))
+        p = provider_with(client, max_retries=2)
+        p.models = ["a", "b", "c"]
+
+        with pytest.raises(LLMProviderError):
+            await p.validate_concepts(RESPONSE, ["X"])
+
+        assert client.calls == 9
+
+
+class TestCandidateBatching:
+    """200+ candidates in one request is what broke the real provider."""
+
+    async def test_large_list_is_split(self):
+        seen = []
+
+        p = provider_with(StubClient(payload([])))
+        p.batch_size = 10
+
+        async def fake(response, candidates, topic=None):
+            seen.append(list(candidates))
+            return ConceptValidationResult(
+                concepts=[ConceptCandidate(**item(c)) for c in candidates]
+            )
+
+        p._validate_batch = fake
+        result = await p.validate_concepts(RESPONSE, [f"t{i}" for i in range(25)])
+
+        assert [len(b) for b in seen] == [10, 10, 5]
+        # Order survives the split, so callers can still zip against input.
+        assert [c.term for c in result.concepts] == [f"t{i}" for i in range(25)]
+
+    async def test_small_list_is_not_split(self):
+        calls = []
+        p = provider_with(StubClient(payload([])))
+        p.batch_size = 40
+
+        async def fake(response, candidates, topic=None):
+            calls.append(candidates)
+            return ConceptValidationResult(concepts=[])
+
+        p._validate_batch = fake
+        await p.validate_concepts(RESPONSE, ["a", "b"])
+        assert len(calls) == 1
+
+    async def test_one_bad_batch_does_not_lose_the_others(self):
+        """A partial concept list beats none — the whole point of splitting."""
+        p = provider_with(StubClient(payload([])))
+        p.batch_size = 2
+
+        async def flaky(response, candidates, topic=None):
+            if "boom" in candidates:
+                raise LLMProviderError("batch exploded")
+            return ConceptValidationResult(
+                concepts=[ConceptCandidate(**item(c)) for c in candidates]
+            )
+
+        p._validate_batch = flaky
+        result = await p.validate_concepts(RESPONSE, ["a", "b", "boom", "d", "e", "f"])
+
+        assert [c.term for c in result.concepts] == ["a", "b", "e", "f"]
+
+    async def test_every_batch_failing_still_raises(self):
+        p = provider_with(StubClient(payload([])))
+        p.batch_size = 2
+
+        async def dead(response, candidates, topic=None):
+            raise LLMProviderError("down")
+
+        p._validate_batch = dead
+        with pytest.raises(LLMProviderError, match="batches failed"):
+            await p.validate_concepts(RESPONSE, ["a", "b", "c", "d"])

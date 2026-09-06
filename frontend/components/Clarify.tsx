@@ -9,7 +9,7 @@
  * quietly, as an optional line.
  */
 
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import type { LevelOption, Level } from "@/lib/api";
 import { OBJECTIVES } from "@/lib/store";
 
@@ -20,6 +20,17 @@ const group = {
 const item = {
   hidden: { opacity: 0, y: 16, filter: "blur(8px)" },
   show: { opacity: 1, y: 0, filter: "blur(0px)", transition: { duration: 0.8, ease: [0.16, 1, 0.3, 1] } },
+};
+
+/* A filter is not a transform, so MotionConfig leaves the blur running. These
+   questions are the whole screen — they arrive, they do not swim into focus. */
+const groupStill = {
+  hidden: { opacity: 0 },
+  show: { opacity: 1, transition: { staggerChildren: 0 } },
+};
+const itemStill = {
+  hidden: { opacity: 0 },
+  show: { opacity: 1, transition: { duration: 0.2 } },
 };
 
 const FALLBACK_LEVELS: LevelOption[] = [
@@ -53,6 +64,9 @@ export function Clarify({
   onFreeText: (text: string) => void;
   onSubmit: () => void;
 }) {
+  const still = useReducedMotion();
+  const groupV = still ? groupStill : group;
+  const itemV = still ? itemStill : item;
   const levelOptions = levels.length ? levels : FALLBACK_LEVELS;
   // Only the first generated question earns space; the rest are noise
   // once the goal and level are already known.
@@ -60,13 +74,18 @@ export function Clarify({
   const ready = Boolean(objective && level);
 
   return (
-    <motion.div className="clarify" variants={group} initial="hidden" animate="show" exit={{ opacity: 0, filter: "blur(12px)" }}>
-      <motion.p className="clarify-topic" variants={item}>
-        <span className="prefix">Shaping your journey</span>
+    <motion.div
+      className="clarify"
+      variants={groupV}
+      initial="hidden"
+      animate="show"
+      exit={still ? { opacity: 0 } : { opacity: 0, filter: "blur(12px)" }}
+    >
+      <motion.p className="clarify-topic" variants={itemV}>
         {topic}
       </motion.p>
 
-      <motion.section variants={item}>
+      <motion.section variants={itemV}>
         <h2 className="ask-label">What are you trying to achieve?</h2>
         <div className="chips">
           {OBJECTIVES.map((o) => (
@@ -83,7 +102,7 @@ export function Clarify({
         </div>
       </motion.section>
 
-      <motion.section variants={item}>
+      <motion.section variants={itemV}>
         <h2 className="ask-label">How familiar are you?</h2>
         <div className="chips">
           {levelOptions.map((l) => (
@@ -102,7 +121,7 @@ export function Clarify({
       </motion.section>
 
       {question && (
-        <motion.section className="clarify-extra" variants={item}>
+        <motion.section className="clarify-extra" variants={itemV}>
           <p className="question">{question}</p>
           <input
             className="clarify-note"
@@ -118,12 +137,9 @@ export function Clarify({
         </motion.section>
       )}
 
-      <motion.div className="clarify-go" variants={item}>
+      <motion.div className="clarify-go" variants={itemV}>
         <button className="portal-go" type="button" data-ready={ready} disabled={!ready || busy} onClick={onSubmit}>
-          <span>Grow the tree</span>
-          <span className="arrow" aria-hidden="true">
-            →
-          </span>
+          Grow the tree
         </button>
       </motion.div>
     </motion.div>

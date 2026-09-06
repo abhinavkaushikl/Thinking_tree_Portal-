@@ -42,6 +42,16 @@ export type Phase =
 
 export type ReaderMode = "day" | "kindle";
 
+/**
+ * How the explanation panel presents itself.
+ *
+ * "prose" is the note: one term, set as a page. "bubble" turns the same content
+ * into the thread it actually is — every word you clicked to get here, each in
+ * its own balloon, so the descent is visible rather than compressed into a
+ * breadcrumb. Same data either way; only the shape changes.
+ */
+export type PanelView = "prose" | "bubble";
+
 export interface Objective {
   id: string;
   label: string;
@@ -101,6 +111,7 @@ interface State {
 
   readerMode: ReaderMode;
   fontScale: number;
+  panelView: PanelView;
 }
 
 interface Actions {
@@ -110,6 +121,7 @@ interface Actions {
   setFreeText: (text: string) => void;
   setFocus: (id: string | null) => void;
   setReaderMode: (mode: ReaderMode) => void;
+  setPanelView: (view: PanelView) => void;
   adjustFont: (delta: number) => void;
   dismissError: () => void;
 
@@ -142,6 +154,7 @@ const initial: State = {
   visited: [],
   readerMode: "day",
   fontScale: 1,
+  panelView: "prose",
 };
 
 /** Stage text advances on a timer while the request is in flight; the
@@ -175,6 +188,15 @@ export const useJourney = create<State & Actions>((set, get) => ({
       localStorage.setItem("thinktree.reader", readerMode);
     } catch {
       /* private browsing — the choice just won't persist */
+    }
+  },
+
+  setPanelView: (panelView) => {
+    set({ panelView });
+    try {
+      localStorage.setItem("thinktree.panel", panelView);
+    } catch {
+      /* private mode — the preference just does not survive the session */
     }
   },
   adjustFont: (delta) =>
@@ -321,6 +343,7 @@ export const useJourney = create<State & Actions>((set, get) => ({
       ...initial,
       readerMode: get().readerMode,
       fontScale: get().fontScale,
+      panelView: get().panelView,
     }),
 }));
 
@@ -329,9 +352,11 @@ export function hydratePreferences() {
   try {
     const mode = localStorage.getItem("thinktree.reader");
     const font = Number(localStorage.getItem("thinktree.font"));
+    const view = localStorage.getItem("thinktree.panel");
     useJourney.setState({
       readerMode: mode === "kindle" || mode === "day" ? mode : "day",
       fontScale: Number.isFinite(font) && font >= 0.9 && font <= 1.25 ? font : 1,
+      panelView: view === "bubble" ? "bubble" : "prose",
     });
   } catch {
     /* storage unavailable — defaults are fine */

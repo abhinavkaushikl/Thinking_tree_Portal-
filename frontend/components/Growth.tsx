@@ -8,7 +8,7 @@
  * generic — the real structure replaces it the moment it arrives.
  */
 
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import { useMemo } from "react";
 import { GROWTH_STAGES } from "@/lib/store";
 
@@ -49,14 +49,15 @@ function useSprouts(): Sprout[] {
 
 export function Growth({ topic, stage }: { topic: string; stage: number }) {
   const sprouts = useSprouts();
+  const still = useReducedMotion();
 
   return (
     <motion.div
       className="growth"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0, filter: "blur(14px)" }}
-      transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
+      exit={still ? { opacity: 0 } : { opacity: 0, filter: "blur(14px)" }}
+      transition={{ duration: still ? 0.2 : 0.9, ease: [0.16, 1, 0.3, 1] }}
     >
       <svg viewBox="-190 -150 380 300" width="380" height="300" aria-hidden="true">
         {sprouts.map((s, i) => (
@@ -88,14 +89,20 @@ export function Growth({ topic, stage }: { topic: string; stage: number }) {
           />
         ))}
 
-        {/* The seed: already there, pulsing, waiting for its branches */}
+        {/* The seed: already there, pulsing, waiting for its branches.
+
+            The pulse is the one animation on this screen that never stops, and
+            MotionConfig cannot switch it off on its own — it would drop the
+            scale and leave the opacity blinking forever, which is the part that
+            actually draws the eye. So reduced motion gets a seed that is simply
+            lit and still. */}
         <motion.circle
           cx={0}
           cy={0}
           r={9}
           fill="#8ff2e6"
-          animate={{ scale: [1, 1.16, 1], opacity: [0.85, 1, 0.85] }}
-          transition={{ duration: 2.6, repeat: Infinity, ease: "easeInOut" }}
+          animate={still ? { scale: 1, opacity: 0.9 } : { scale: [1, 1.16, 1], opacity: [0.85, 1, 0.85] }}
+          transition={still ? { duration: 0 } : { duration: 2.6, repeat: Infinity, ease: "easeInOut" }}
           style={{ transformOrigin: "0px 0px", filter: "drop-shadow(0 0 16px rgba(143,242,230,.9))" }}
         />
       </svg>

@@ -11,7 +11,7 @@ import json
 
 from app.schemas.validation import ConceptType
 
-PROMPT_VERSION = "concept-relevance@v3"
+PROMPT_VERSION = "concept-relevance@v4"
 
 SYSTEM_PROMPT = """\
 You are a relevance filter for a knowledge-exploration product.
@@ -37,6 +37,13 @@ WHAT PASSES
   structure, quantity, phenomenon, tool, standard, organization, or person.
 - A term a reader could reasonably look up and find a real explanation of.
 - Terms that are narrower or broader than the TOPIC but genuinely part of it.
+- ACRONYMS, CODES AND IDENTIFIERS naming a specific thing: model and part \
+  numbers, standards, specs, protocols, file formats, gene or chemical codes \
+  (IC-0909, SHA-256, RFC 2616, BERT-base, K-9). These are opaque to a reader \
+  by design, which makes them among the MOST likely to be clicked — never \
+  reject one for being short, unfamiliar, or looking like a serial number. \
+  Keep the exact original casing, digits and hyphens in canonical_name, and \
+  classify as "identifier" unless it clearly names an organization or person.
 
 WHAT FAILS
 - Words that only describe or qualify, and name nothing on their own \

@@ -171,6 +171,46 @@ class TermTreeResponse(BaseModel):
     nodes: list[TermTreeNode] = Field(default_factory=list)
 
 
+class QuestionOption(BaseModel):
+    """One choice, carrying its own verdict.
+
+    `why` is present on every option, right and wrong, so selecting one can be
+    explained instantly without going back to the model.
+    """
+
+    id: str
+    text: str
+    correct: bool
+    why: str = ""
+
+
+class Question(BaseModel):
+    id: str
+    stem: str
+    options: list[QuestionOption]
+    explanation: str = ""
+    #  A term from the reader's own tree, so "revise this" can deep-link to
+    #  the node. Empty when the model named something not in the tree.
+    revise: str = ""
+
+
+class QuestionnaireRequest(BaseModel):
+    #  "" means the whole tree. Otherwise a term to focus the paper on.
+    focus: str = Field(default="", max_length=200)
+    count: int = Field(default=10, ge=1, le=20)
+
+
+class QuestionnaireResponse(BaseModel):
+    """A paper set at the level the reader chose when they started."""
+
+    topic: str = ""
+    #  Echoed back so the UI can show the level rather than let the reader
+    #  wonder why the questions feel the way they do.
+    level: str = ""
+    focus: str = ""
+    questions: list[Question] = Field(default_factory=list)
+
+
 class SessionSummaryResponse(BaseModel):
     """A recap of what the reader explored this session."""
 

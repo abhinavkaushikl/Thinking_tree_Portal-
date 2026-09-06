@@ -27,6 +27,8 @@ from agents.nodes import (
     explain_term,
     generate_course,
     summarize_learning,
+    build_questionnaire,
+    DEFAULT_QUESTION_COUNT,
 )
 from agents.state import AgentState
 from services.llm_service import LLMService
@@ -106,6 +108,25 @@ class AgentOrchestrator:
     async def handle_summarize(self, *, topic: str, terms: list[dict]) -> str:
         """Recap the session — runs only when the reader asks for it."""
         return await summarize_learning(self._llm, topic=topic, terms=terms)
+
+    async def handle_questionnaire(
+        self,
+        *,
+        topic: str,
+        terms: list[dict],
+        level: str,
+        count: int = DEFAULT_QUESTION_COUNT,
+        focus: str = "",
+    ) -> list[dict]:
+        """Set a paper — on demand, from tree mode."""
+        return await build_questionnaire(
+            self._llm,
+            topic=topic,
+            terms=terms,
+            level=level,
+            count=count,
+            focus=focus,
+        )
 
     async def handle_drill_down(
         self, state: AgentState, section: str

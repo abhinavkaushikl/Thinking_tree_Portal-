@@ -61,6 +61,15 @@ class Settings(BaseSettings):
     # OpenAI-compatible. Groq: https://api.groq.com/openai/v1
     llm_base_url: str = "https://api.openai.com/v1"
     llm_model: str = "gpt-4o-mini"
+    # Tried in order when the model above fails for a reason another model
+    # could survive — a rate limit, a model outage, a 5xx. Comma-separated so
+    # it can be set from a single environment variable.
+    llm_fallback_models: str = ""
+    # Candidates per request. A single generation yields 200+ candidates, and
+    # asking one call to return 200 schema-valid objects both blows the
+    # per-request token ceiling on smaller models and pushes them past the
+    # length where they reliably hold to the JSON schema.
+    llm_batch_size: int = 40
     llm_timeout_seconds: float = 30.0
     llm_max_retries: int = 2
     # Zero temperature: classification should be reproducible, not creative.

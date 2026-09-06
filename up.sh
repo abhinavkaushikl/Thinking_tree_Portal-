@@ -182,7 +182,32 @@ if [ ! -f "$NLP_DIR/.env" ]; then
   /usr/bin/sed -i '' \
     "s|^DATABASE_URL=.*|DATABASE_URL=postgresql+asyncpg://$(whoami)@localhost:5432/$NLP_DB|" \
     "$NLP_DIR/.env"
-  ok "created response-nlp-service/.env (LLM_PROVIDER=mock — no API key needed)"
+
+  # Inherit the parent app's Groq key. Without this the service silently falls
+  # back to the mock provider, which approves ~97% of candidates — the concept
+  # list fills with "Solid Understanding" and nobody notices the filter is off.
+  GROQ_KEY="$(/usr/bin/sed -n 's|^GROQ_API_KEY=||p' "$ROOT/.env" 2>/dev/null | tr -d '"'"'"'\r' | head -1)"
+  if [ -n "$GROQ_KEY" ]; then
+    cat >> "$NLP_DIR/.env" <<EOF
+
+# --- LLM (Groq, OpenAI-compatible) — inherited from the parent app ----------
+LLM_PROVIDER=openai
+LLM_BASE_URL=https://api.groq.com/openai/v1
+LLM_API_KEY=$GROQ_KEY
+LLM_MODEL=openai/gpt-oss-120b
+LLM_FALLBACK_MODELS=openai/gpt-oss-20b,qwen/qwen3.8-27b
+EOF
+    ok "created response-nlp-service/.env (real LLM validation via Groq)"
+  else
+    warn "no GROQ_API_KEY in .env — NLP service will use the MOCK provider,"
+    warn "  which approves nearly every candidate. Set LLM_* in $NLP_DIR/.env."
+  fi
+fi
+
+# Catch the case where the .env already existed from an earlier run.
+if grep -q '^LLM_PROVIDER=mock' "$NLP_DIR/.env" 2>/dev/null; then
+  warn "NLP service is on the MOCK LLM provider — concept filtering is OFF."
+  warn "  Set LLM_PROVIDER=openai and LLM_API_KEY in $NLP_DIR/.env."
 fi
 
 if [ "$START_UI" = "1" ] && { [ ! -d "$ROOT/frontend/node_modules" ] || [ "$MODE" = "rebuild" ]; }; then

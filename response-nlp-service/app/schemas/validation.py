@@ -30,6 +30,9 @@ class ConceptType(StrEnum):
     EVENT = "event"
     SCIENTIFIC_CONCEPT = "scientific_concept"
     GENERIC_TERM = "generic_term"
+    # Model numbers, standards, spec codes: IC-0909, SHA-256, RFC 2616. Opaque
+    # by design, which is exactly why a reader clicks them.
+    IDENTIFIER = "identifier"
     OTHER = "other"
 
     @classmethod

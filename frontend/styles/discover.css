@@ -29,14 +29,13 @@
 
 .chrome-action {
   font-family: var(--system);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
-  letter-spacing: .22em;
-  text-transform: uppercase;
-  color: var(--star-dim);
+  letter-spacing: .01em;
+  color: var(--star-faint);
   transition: color var(--t-base) var(--ease);
 }
-.chrome-action:hover { color: var(--teal); }
+.chrome-action:hover { color: var(--star); }
 
 /* --------------------------------------------------------------- hero */
 
@@ -46,7 +45,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-top: min(15vh, 132px);
+  padding-top: min(18vh, 165px);
   text-align: center;
 }
 
@@ -68,17 +67,6 @@
     radial-gradient(60% 50% at 50% 46%, rgba(1, 2, 8, .78), rgba(1, 2, 8, .38) 70%, rgba(1, 2, 8, 0));
 }
 
-.hero-eyebrow {
-  font-family: var(--system);
-  font-weight: 500;
-  font-size: 12px;
-  letter-spacing: .48em;
-  text-indent: .48em;
-  text-transform: uppercase;
-  color: var(--star-dim);
-  margin-bottom: 24px;
-}
-
 .hero-title {
   font-family: var(--read);
   font-weight: 300;
@@ -92,10 +80,11 @@
 }
 
 .hero-lede {
-  margin-top: 26px;
-  max-width: 30ch;
+  margin-top: 30px;
+  max-width: 34ch;
+  text-wrap: balance;
   font-family: var(--read);
-  font-size: clamp(16px, 1.45vw, 19px);
+  font-size: clamp(17px, 1.55vw, 21px);
   font-weight: 400;
   line-height: 1.6;
   color: var(--star-dim);
@@ -174,25 +163,28 @@
 .portal[data-ready="true"] .portal-glow { opacity: 1; }
 
 .portal-go {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 26px auto 0;
-  padding: 12px 26px;
-  border-radius: 2px;
+  display: block;
+  margin: 30px auto 0;
+  padding: 10px 4px 6px;
   font-family: var(--system);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: .26em;
-  text-transform: uppercase;
-  color: var(--star-dim);
-  transition: color var(--t-base) var(--ease), gap var(--t-base) var(--ease), opacity var(--t-base) var(--ease);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: .01em;
+  color: var(--star-faint);        /* 5.88:1 — readable before it is usable */
+  /* The line under the word is the threshold it crosses — it draws itself
+     once there is something to submit, matching the rule above the field. */
+  border-bottom: 1px solid transparent;
+  transition: color var(--t-base) var(--ease), border-color var(--t-base) var(--ease), opacity var(--t-base) var(--ease);
 }
-.portal-go[data-ready="true"] { color: var(--teal); }
-.portal-go:hover:not(:disabled) { gap: 20px; }
-.portal-go:disabled { opacity: .34; cursor: default; }
-.portal-go .arrow { transition: transform var(--t-base) var(--ease); }
-.portal-go:hover:not(:disabled) .arrow { transform: translateX(4px); }
+.portal-go[data-ready="true"] {
+  color: var(--star);
+  border-bottom-color: color-mix(in srgb, var(--teal) 40%, transparent);
+}
+.portal-go[data-ready="true"]:hover:not(:disabled) {
+  color: var(--teal);
+  border-bottom-color: var(--teal);
+}
+.portal-go:disabled { cursor: default; }
 
 .portal-hint {
   margin-top: 16px;
@@ -247,17 +239,6 @@
   line-height: 1.25;
   color: #e8eefa;
 }
-.clarify-topic .prefix {
-  display: block;
-  margin-bottom: 16px;
-  font-family: var(--system);
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: .3em;
-  text-transform: uppercase;
-  color: var(--star-faint);
-}
-
 .ask-label {
   margin-bottom: 18px;
   font-family: var(--read);
@@ -352,21 +333,35 @@
   gap: 13px;
   align-items: center;
 }
+/* Three states, and every one of them has to be readable — this is the only
+   thing on screen during a twenty-second wait. The states used to separate by
+   opacity alone (.32 / .5 / 1), which put the two upcoming ones at 1.77:1 and
+   2.86:1. Now the type stays at full opacity and the state is carried twice
+   over: by colour, and by a mark that survives both colour blindness and a
+   screen reader reading the line. */
 .growth-stage {
   font-family: var(--system);
-  font-size: 11.5px;
-  font-weight: 500;
-  letter-spacing: .3em;
-  text-transform: uppercase;
-  color: var(--star-dim);
-  opacity: .32;
-  transition: opacity var(--t-slow) var(--ease), color var(--t-slow) var(--ease);
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: .01em;
+  color: var(--star-faint);        /* 5.88:1 on --void */
+  transition: color var(--t-slow) var(--ease);
 }
-.growth-stage[data-state="done"] { opacity: .5; }
+.growth-stage::before {
+  content: "·";
+  display: inline-block;
+  width: 1.2em;
+  margin-left: -1.2em;             /* hangs, so the words stay optically centred */
+  color: inherit;
+}
+.growth-stage[data-state="done"] {
+  color: var(--star-dim);          /* 9.04:1 */
+}
+.growth-stage[data-state="done"]::before { content: "✓"; }
 .growth-stage[data-state="active"] {
-  opacity: 1;
-  color: var(--teal);
+  color: var(--teal);              /* 13.45:1 */
 }
+.growth-stage[data-state="active"]::before { content: "▸"; }
 
 .growth-topic {
   max-width: 24ch;
@@ -401,9 +396,8 @@
 }
 .notice button {
   flex: none;
-  font-size: 11.5px;
-  letter-spacing: .2em;
-  text-transform: uppercase;
+  font-size: 13px;
+  letter-spacing: .005em;
   color: var(--rose);
 }
 

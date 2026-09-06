@@ -7,7 +7,7 @@
  * send glyph. It is a line of light you write above and then step through.
  */
 
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useRef, useState } from "react";
 
 const EXAMPLES = [
@@ -20,6 +20,15 @@ const rise = {
   hidden: { opacity: 0, y: 22, filter: "blur(10px)" },
   show: { opacity: 1, y: 0, filter: "blur(0px)" },
   gone: { opacity: 0, y: -18, filter: "blur(12px)" },
+};
+
+/* MotionConfig strips the `y`, but a filter is not a transform and survives it.
+   Animating into and out of a blur is one of the specific things reduced motion
+   is asked for, so the whole variant drops to a plain fade. */
+const riseStill = {
+  hidden: { opacity: 0 },
+  show: { opacity: 1 },
+  gone: { opacity: 0 },
 };
 
 export function Hero({
@@ -36,6 +45,8 @@ export function Hero({
   const [focused, setFocused] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const ready = value.trim().length > 1;
+  const still = useReducedMotion();
+  const variants = still ? riseStill : rise;
 
   return (
     <>
@@ -44,16 +55,13 @@ export function Hero({
         initial="hidden"
         animate="show"
         exit="gone"
-        variants={rise}
-        transition={{ duration: 1.1, ease: [0.16, 1, 0.3, 1], staggerChildren: 0.09 }}
+        variants={variants}
+        transition={{ duration: still ? 0.2 : 1.1, ease: [0.16, 1, 0.3, 1], staggerChildren: still ? 0 : 0.09 }}
       >
-        <motion.p className="hero-eyebrow" variants={rise}>
-          Think Tree
-        </motion.p>
-        <motion.h1 className="hero-title" variants={rise}>
+        <motion.h1 className="hero-title" variants={variants}>
           Learn deep.
         </motion.h1>
-        <motion.p className="hero-lede" variants={rise}>
+        <motion.p className="hero-lede" variants={variants}>
           Turn any question into a world of understanding.
         </motion.p>
       </motion.header>
@@ -64,8 +72,8 @@ export function Hero({
         data-ready={ready}
         initial={{ opacity: 0, y: 26 }}
         animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: 20, filter: "blur(10px)" }}
-        transition={{ duration: 1.2, delay: 0.35, ease: [0.16, 1, 0.3, 1] }}
+        exit={still ? { opacity: 0 } : { opacity: 0, y: 20, filter: "blur(10px)" }}
+        transition={{ duration: still ? 0.2 : 1.2, delay: still ? 0 : 0.35, ease: [0.16, 1, 0.3, 1] }}
         onSubmit={(e) => {
           e.preventDefault();
           onSubmit();
@@ -96,10 +104,7 @@ export function Hero({
         <div className="portal-glow" />
 
         <button className="portal-go" type="submit" data-ready={ready} disabled={!ready || disabled}>
-          <span>Begin journey</span>
-          <span className="arrow" aria-hidden="true">
-            →
-          </span>
+          Begin
         </button>
 
         <AnimatePresence>

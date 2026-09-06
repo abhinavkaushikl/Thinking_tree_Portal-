@@ -11,6 +11,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useEffect, useMemo, useRef } from "react";
 import type { TermMarker, TrailStep } from "@/lib/api";
+import type { PanelView } from "@/lib/store";
 import { buildTermIndex, buildTermMatcher, splitOnTerms } from "@/lib/terms";
 
 /**
@@ -55,8 +56,19 @@ export interface TermPanelState {
   explanation: string;
   loading: boolean;
   error: string | null;
-  /** Path from the page down to this term. Drives the breadcrumb. */
+  /** Ancestry in the term tree. Where this node LIVES. */
   trail: TrailStep[];
+  /**
+   * How the reader actually got here, click by click.
+   *
+   * Distinct from `trail` on purpose. A term that already exists higher up
+   * resolves to that shallower node rather than becoming a duplicate child —
+   * so its ancestry is short even when the reader arrived four clicks deep,
+   * and a breadcrumb built from ancestry silently vanishes exactly when they
+   * are most lost. This records the route, which is what "how you got here"
+   * actually means.
+   */
+  path: TrailStep[];
   /** Terms inside THIS explanation — clicking one goes a level deeper. */
   terms: TermMarker[];
   depth: number;
@@ -75,6 +87,16 @@ interface Props {
   onTrail: (step: TrailStep) => void;
   /** Promote this term to a full node in the knowledge tree. */
   onPromote?: (term: string) => void;
+  /** Which shape the panel takes. See PanelView. */
+  view: PanelView;
+  onView: (view: PanelView) => void;
+  /**
+   * Explanations already fetched this session, keyed the same way the trail
+   * steps are. Bubble mode shows the opening line of each earlier answer, and
+   * re-fetching a term the reader has already read just to letter a balloon
+   * would be a round trip for decoration.
+   */
+  seen: Record<string, string>;
 }
 
 /**
@@ -218,6 +240,91 @@ function Sections({
   );
 }
 
+/**
+ * One balloon.
+ *
+ * `spent` is a step the reader has already passed through: it holds the opening
+ * line of that answer and clicking it goes back. The live one carries the whole
+ * explanation and its clickable words.
+ *
+ * The tail hangs off the bottom-left and points at whatever came next, so a
+ * thread of these reads as a descent rather than a list. The last balloon has
+ * no tail — nothing followed it yet.
+ */
+function Bubble({
+  term,
+  depth,
+  spent,
+  last,
+  children,
+  onBack,
+  innerRef,
+}: {
+  term: string;
+  depth: number;
+  spent: boolean;
+  last: boolean;
+  children: React.ReactNode;
+  onBack?: () => void;
+  innerRef?: React.Ref<HTMLLIElement>;
+}) {
+  const still = useReducedMotion();
+  const body = (
+    <>
+      <span className="tp-bubble-term">{term}</span>
+      <div className="tp-bubble-body">{children}</div>
+    </>
+  );
+
+  return (
+    <motion.li
+      ref={innerRef}
+      className="tp-bubble-row"
+      /* Each level steps in, capped at three so a deep thread does not walk
+         itself off the edge of a 24rem panel. */
+      style={{ ["--indent" as string]: `${Math.min(depth, 3) * 12}px` }}
+      /* Only a balloon that just mounted plays this — the ones above it are
+         already standing and React keeps them by key. */
+      initial={still ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.96 }}
+      animate={still ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+      transition={
+        still
+          ? { duration: 0.14 }
+          : { type: "spring", stiffness: 280, damping: 24, mass: 0.8 }
+      }
+    >
+      {spent ? (
+        <button
+          type="button"
+          className="tp-bubble"
+          data-spent="true"
+          data-tail={last ? undefined : "true"}
+          onClick={onBack}
+          /* Without this the accessible name is the whole opening sentence,
+             which describes the answer but never says the thing is a way back
+             to it. The visible text stays exactly as it is. */
+          aria-label={`Back to ${term}`}
+          data-cursor="Back to this"
+        >
+          {body}
+        </button>
+      ) : (
+        <div className="tp-bubble" data-tail={last ? undefined : "true"}>
+          {body}
+        </div>
+      )}
+    </motion.li>
+  );
+}
+
+/** First sentence, or a clean truncation — enough to recognise the answer. */
+function opener(text: string): string {
+  const flat = text.replace(/^##.*$/gm, " ").replace(/[*`]/g, "").replace(/\s+/g, " ").trim();
+  const stop = flat.search(/[.!?](\s|$)/);
+  const line = stop > 0 ? flat.slice(0, stop + 1) : flat;
+  return line.length > 150 ? line.slice(0, 147).trimEnd() + "…" : line;
+}
+
 export function TermPanel({
   state,
   onClose,
@@ -225,9 +332,14 @@ export function TermPanel({
   onTerm,
   onTrail,
   onPromote,
+  view,
+  onView,
+  seen,
 }: Props) {
+  const bubbles = view === "bubble";
   const panelRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const liveRef = useRef<HTMLLIElement>(null);
 
   // Rebuilt only when this panel's own term list changes.
   const matcher = useMemo(() => buildTermMatcher(state?.terms ?? []), [state?.terms]);
@@ -252,7 +364,7 @@ export function TermPanel({
       if (e.key !== "Escape") return;
       // Escape goes UP one level, not straight out. A reader three terms deep
       // pressing Escape means "back", not "throw away everything I opened".
-      const parent = state.trail.length > 1 ? state.trail[state.trail.length - 2] : null;
+      const parent = state.path.length > 1 ? state.path[state.path.length - 2] : null;
       if (parent) onTrail(parent);
       else onClose();
     };
@@ -265,6 +377,17 @@ export function TermPanel({
   useEffect(() => {
     if (state && !state.loading) closeRef.current?.focus();
   }, [state?.term, state?.loading]);
+
+  // Bring the newest balloon into view. A thread more than two deep runs past
+  // the bottom of the panel, and the one that would fall off is the answer the
+  // reader just asked for.
+  useEffect(() => {
+    if (!bubbles || !state || state.loading) return;
+    liveRef.current?.scrollIntoView({
+      behavior: still ? "auto" : "smooth",
+      block: "nearest",
+    });
+  }, [bubbles, state?.term, state?.loading, still]);
 
   return (
     <AnimatePresence>
@@ -288,11 +411,11 @@ export function TermPanel({
               {/* The path the reader took to get here. Every step is a way
                   back, so the breadcrumb IS the navigation — there is no
                   separate back button to find. */}
-              {state.trail.length > 1 && (
+              {state.path.length > 1 && !bubbles && (
                 <nav className="tp-trail" aria-label="How you got here">
-                  {state.trail.slice(0, -1).map((step) => (
+                  {state.path.slice(0, -1).map((step, i) => (
                     <button
-                      key={step.term_id}
+                      key={`${step.term_id || step.term}-${i}`}
                       type="button"
                       className="tp-crumb"
                       onClick={() => onTrail(step)}
@@ -302,17 +425,33 @@ export function TermPanel({
                   ))}
                 </nav>
               )}
-              <h3 className="tp-term">{state.term}</h3>
+              {/* Prose needs a title because the sections below it are
+                  anonymous. The thread does not: its last balloon is the
+                  current term and says so itself, and printing the word twice
+                  three inches apart reads as a mistake. The panel keeps its
+                  aria-label either way, so nothing is lost to a screen reader. */}
+              {!bubbles && <h3 className="tp-term">{state.term}</h3>}
             </div>
-            <button
-              ref={closeRef}
-              type="button"
-              className="tp-close"
-              onClick={onClose}
-              aria-label="Close explanation"
-            >
-              ×
-            </button>
+            <div className="tp-head-tools">
+              <button
+                type="button"
+                className="tp-view"
+                aria-pressed={bubbles}
+                onClick={() => onView(bubbles ? "prose" : "bubble")}
+                data-cursor={bubbles ? "Read as a note" : "Read as a thread"}
+              >
+                Bubbles
+              </button>
+              <button
+                ref={closeRef}
+                type="button"
+                className="tp-close"
+                onClick={onClose}
+                aria-label="Close explanation"
+              >
+                ×
+              </button>
+            </div>
           </header>
 
           <div className="tp-body" aria-live="polite" aria-busy={state.loading}>
@@ -340,21 +479,57 @@ export function TermPanel({
 
             {!state.loading && !state.error && (
               <motion.div
-                // Keyed on the term so switching levels remounts and replays
-                // the stagger — the panel visibly refills rather than swapping
-                // text in place, which is what makes the depth change legible.
-                key={state.term}
+                // Prose remounts per term so the stagger replays and the depth
+                // change is legible. The thread deliberately does not: its
+                // earlier balloons are still on screen and still true, so it
+                // keeps one key and lets only the newest one arrive.
+                key={bubbles ? "thread" : state.term}
                 variants={CONTENT}
                 initial={still ? false : "hidden"}
                 animate="shown"
               >
-                <Sections
-                  markdown={state.explanation}
-                  matcher={matcher}
-                  index={index}
-                  onTerm={onTerm}
-                  parentTermId={state.termId}
-                />
+                {bubbles ? (
+                  /* The route the reader took, one balloon per step. Every
+                     earlier answer is a way back, so the thread IS the
+                     navigation — same job the breadcrumb does in prose. */
+                  <ol className="tp-thread">
+                    {state.path.map((step, i) => {
+                      const live = i === state.path.length - 1;
+                      const key = step.term_id || step.term.toLowerCase();
+                      return (
+                        <Bubble
+                          key={`${key}-${i}`}
+                          term={step.term}
+                          depth={i}
+                          spent={!live}
+                          last={live}
+                          innerRef={live ? liveRef : undefined}
+                          onBack={live ? undefined : () => onTrail(step)}
+                        >
+                          {live ? (
+                            <Sections
+                              markdown={state.explanation}
+                              matcher={matcher}
+                              index={index}
+                              onTerm={onTerm}
+                              parentTermId={state.termId}
+                            />
+                          ) : (
+                            <p>{seen[key] ? opener(seen[key]) : "…"}</p>
+                          )}
+                        </Bubble>
+                      );
+                    })}
+                  </ol>
+                ) : (
+                  <Sections
+                    markdown={state.explanation}
+                    matcher={matcher}
+                    index={index}
+                    onTerm={onTerm}
+                    parentTermId={state.termId}
+                  />
+                )}
                 {state.atCeiling && onPromote && (
                   <p className="tp-ceiling">
                     You are deep in the detail here.{" "}

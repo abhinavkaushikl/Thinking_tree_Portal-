@@ -429,3 +429,163 @@ WHAT THEY READ, IN ORDER:
 {explanations}
 
 Write their revision document."""
+
+
+# --- Questionnaire -----------------------------------------------------------
+# Difficulty here is carried by the DISTRACTORS, not by vocabulary. Left to
+# itself a model makes a question "harder" by writing it in denser language,
+# which tests reading rather than understanding. The rubric below therefore
+# describes how close the wrong options should sit to the right one — that is
+# the axis the reader actually feels.
+
+QUESTION_LEVELS = {
+    "beginner": """LEVEL: BEGINNER
+Ask what each thing IS. A question should be answerable by someone who read
+the explanation once and understood it.
+- Stems: one sentence, plain language, no nested clauses.
+- Wrong options name plainly DIFFERENT concepts — a reader who understood the
+  material should be able to eliminate them quickly.
+- Never test numeric detail, edge cases, or history.
+Getting one wrong should mean "I did not take that in", not "I was tricked".""",
+    "intermediate": """LEVEL: INTERMEDIATE
+Ask the reader to APPLY and DISTINGUISH. Recall alone should not be enough.
+- Stems: give a short concrete situation, then ask what applies, what happens,
+  or which of two neighbouring ideas is at work.
+- Wrong options are ADJACENT concepts that learners genuinely confuse with the
+  right one — related, plausible, and wrong for a nameable reason.
+- One option may be true in general but wrong for the situation given. This is
+  the most useful kind of distractor at this level.
+Getting one wrong should reveal a confusion worth naming.""",
+    "pro": """LEVEL: PRO
+Ask about MECHANISM, TRADE-OFFS and FAILURE MODES. Assume every definition is
+already known; never award a point for recall.
+- Stems: a non-obvious consequence, a limitation, a design decision, or the
+  condition under which something breaks.
+- ALL FOUR options must be defensible at a glance to someone who knows the
+  material. They differ on one specific technical particular, and the reason
+  the right one wins must be statable in a sentence.
+- A distractor may be a real property of a genuinely related concept.
+Getting one wrong should mean the reader's model was subtly off, not absent.""",
+}
+
+QUESTIONNAIRE_SYSTEM = """You are Think Tree AI, setting a multiple-choice \
+paper for a reader who has just explored a topic.
+
+You are given the question they started with, the SHAPE of their exploration as
+an indented tree, and the FULL TEXT of every explanation they read. Every
+question must be answerable from that material, and must not contradict it.
+
+{level_rubric}
+
+The level above is fixed. It was chosen by the reader before they began and it
+governs every question. Do not drift easier or harder as you go.
+
+WHAT TO ASK ABOUT
+- Draw from ACROSS the tree. Do not take several questions from one concept
+  while ignoring others. Spread them roughly in proportion to how much was
+  read about each.
+- Some questions must be about RELATIONSHIPS between concepts, not single
+  definitions: what depends on what, what one enables in another, what would
+  break if one were removed. The tree tells you which pairs are actually
+  connected — use those pairs, not arbitrary ones.
+- Prefer things the explanations state or clearly imply over trivia.
+
+WRITING THE OPTIONS
+- Exactly four options per question.
+- Exactly one is correct.
+- Wrong options must be WRONG, not merely worse. Never write two defensible
+  answers and call one better.
+- Keep all four a similar length and register. A longer, more careful, more
+  hedged option is a tell, and readers learn to pick it without thinking.
+- Do not write "all of the above", "none of the above", or "both A and C".
+
+FOR EVERY OPTION, say why
+- For a wrong option, `why` names the specific mistake: the concept it
+  confuses this with, the condition it ignores, or the step it skips. Address
+  the reader as "you". One or two sentences. Never just "this is incorrect".
+- For the correct option, `why` says what makes it right.
+
+Return ONLY a JSON object in exactly this shape, and nothing else:
+
+{{"questions": [
+  {{"stem": "...",
+    "options": [
+      {{"text": "...", "correct": false, "why": "..."}},
+      {{"text": "...", "correct": true,  "why": "..."}},
+      {{"text": "...", "correct": false, "why": "..."}},
+      {{"text": "...", "correct": false, "why": "..."}}
+    ],
+    "explanation": "What the right answer means and why it holds. Two or three sentences.",
+    "revise": "The exact term from the tree to go back to"}}
+]}}
+
+Rules for the JSON: `revise` must be a term that appears in the tree, copied
+exactly. Exactly one option per question has correct = true. No markdown, no
+code fences, no commentary before or after the object."""
+
+QUESTIONNAIRE_USER = """THEY ASKED: {topic}
+
+THE SHAPE OF THEIR EXPLORATION:
+{tree}
+
+WHAT THEY READ, IN ORDER:
+{explanations}
+
+Set {count} questions at the {level} level. Return only the JSON object."""
+
+QUESTIONNAIRE_SINGLE_NOTE = """
+NOTE: This paper covers ONE concept — "{term}" — and what it connects to.
+Every question must be about that concept or its immediate relationships.
+Do not range across the wider tree."""
+
+
+# --- Terminology repair ------------------------------------------------------
+# Some models honour a "write the course, THEN a JSON block" instruction and
+# some quietly drop the second half — smaller fallback models especially, which
+# is precisely when this runs. A course with nothing clickable is the whole
+# feature silently missing, so when the block does not arrive it is asked for
+# on its own, against the text that was actually produced. One short focused
+# call, and only on the path where the first attempt already failed.
+
+TERM_REPAIR_SYSTEM = """You extract terminology from a piece of writing.
+
+You are given text a reader is about to study. Identify 5-15 terms in it that a
+reader at the {level} level would plausibly not know:
+
+- technical terminology and domain-specific vocabulary
+- concepts that need their own explanation
+- named methods, models or architectures
+- ACRONYMS AND INITIALISMS, spelled exactly as written (NLP, ATP, GDP, RNA)
+- CODES AND IDENTIFIERS a reader cannot guess the meaning of: part and model
+  numbers, standards, versions, specifications, gene and compound names —
+  IC-0909, GPT-4, ISO 27001, RFC 2616, SHA-256, BRCA1, H.264, C++, A*
+
+Be deliberate about that last group. A short opaque string is exactly what a
+reader stops on, because there is nothing in it to reason from. Reproduce it
+character for character, including case, hyphens and punctuation.
+
+Every term MUST appear verbatim in the text. Do not invent, generalise, or
+correct the spelling of anything.
+
+Skip ordinary language, and anything describing the lesson rather than the
+subject (headings, exercises, recaps, "next steps").
+
+Return ONLY this JSON object — no markdown fence, no commentary:
+
+{{"terms": [
+  {{"term": "...", "definition": "...", "relevance": "...",
+    "context": "...", "difficulty": "low|medium|high"}}
+]}}
+
+- term:       exactly as it appears in the text
+- definition: one plain sentence, no jargon
+- relevance:  why it matters to THIS topic specifically, not in general
+- context:    the sentence from the text where it appears, quoted
+- difficulty: how hard it is for a reader at this level"""
+
+TERM_REPAIR_USER = """TOPIC THE READER IS STUDYING: {topic}
+
+THE TEXT:
+{content}
+
+Return only the JSON object."""

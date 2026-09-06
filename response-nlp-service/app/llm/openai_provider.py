@@ -51,6 +51,13 @@ class OpenAIProvider:
         self.api_key = api_key or settings.llm_api_key
         self.base_url = base_url or settings.llm_base_url
         self.model = model or settings.llm_model
+        # The chain: the primary followed by its fallbacks, in order.
+        self.models: list[str] = [self.model] + [
+            m.strip()
+            for m in (settings.llm_fallback_models or "").split(",")
+            if m.strip()
+        ]
+        self.batch_size = max(1, settings.llm_batch_size)
         self.timeout = timeout if timeout is not None else settings.llm_timeout_seconds
         self.max_retries = (
             max_retries if max_retries is not None else settings.llm_max_retries
@@ -150,12 +157,29 @@ class OpenAIProvider:
 
         return build_result(concepts, candidates, allow_expansion=self.allow_expansion)
 
+    # Failures another MODEL could survive: this one is saturated, degraded or
+    # gone. Distinct from a timeout, which is about waiting rather than moving.
+    _FALLBACK_WORTHY = (
+        "rate limit", "rate_limit", "429", "too many requests", "quota",
+        "model_not_found", "does not exist", "decommissioned",
+        "over capacity", "overloaded", "500", "502", "503", "504",
+    )
+
+    @classmethod
+    def _should_fall_back(cls, exc: BaseException) -> bool:
+        text = str(exc).lower()
+        return any(marker in text for marker in cls._FALLBACK_WORTHY)
+
     async def _call(
-        self, response: str, candidates: list[str], topic: str | None = None
+        self,
+        response: str,
+        candidates: list[str],
+        topic: str | None = None,
+        model: str | None = None,
     ) -> str:
         client = self._get_client()
         completion = await client.chat.completions.create(
-            model=self.model,
+            model=model or self.model,
             temperature=self.temperature,
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
@@ -193,16 +217,62 @@ class OpenAIProvider:
         if not candidates:
             return ConceptValidationResult(concepts=[])
 
+        if len(candidates) <= self.batch_size:
+            return await self._validate_batch(response, candidates, topic)
+
+        # Split, run concurrently, stitch back in the original order. Batches
+        # are independent: one failing does not lose the rest, which matters
+        # because a partial concept list is far better than none.
+        chunks = [
+            candidates[i : i + self.batch_size]
+            for i in range(0, len(candidates), self.batch_size)
+        ]
+        results = await asyncio.gather(
+            *(self._validate_batch(response, c, topic) for c in chunks),
+            return_exceptions=True,
+        )
+
+        concepts, failed = [], 0
+        for chunk, outcome in zip(chunks, results, strict=True):
+            if isinstance(outcome, BaseException):
+                failed += 1
+                logger.warning(
+                    "candidate batch failed; continuing with the rest",
+                    extra={"batch_size": len(chunk), "error": str(outcome)[:200]},
+                )
+                continue
+            concepts.extend(outcome.concepts)
+
+        if failed == len(chunks):
+            raise LLMProviderError(f"All {failed} candidate batches failed")
+
+        logger.info(
+            "validated in batches",
+            extra={
+                "batch_count": len(chunks),
+                "failed_batches": failed,
+                "candidate_count": len(candidates),
+                "concept_count": len(concepts),
+            },
+        )
+        return ConceptValidationResult(concepts=concepts)
+
+    async def _validate_batch(
+        self,
+        response: str,
+        candidates: list[str],
+        topic: str | None = None,
+    ) -> ConceptValidationResult:
         last: Exception | None = None
 
         for attempt in range(self.max_retries + 1):
             try:
-                content = await asyncio.wait_for(
-                    self._call(response, candidates, topic), timeout=self.timeout
+                content = await self._call_with_fallback(
+                    response, candidates, topic
                 )
                 return self._parse(content, candidates)
 
-            except TimeoutError as exc:
+            except TimeoutError:
                 last = LLMTimeoutError(
                     f"Provider timed out after {self.timeout}s"
                 )
@@ -229,6 +299,39 @@ class OpenAIProvider:
 
         assert last is not None
         raise last
+
+    async def _call_with_fallback(
+        self, response: str, candidates: list[str], topic: str | None
+    ) -> str:
+        """Walk the model chain within one attempt.
+
+        Nested inside the retry loop rather than wrapping it: a rate limit that
+        clears in a second should be waited out on the primary, but a model
+        that is *gone* should be abandoned immediately rather than retried
+        twice more first.
+        """
+        last: BaseException | None = None
+
+        for index, name in enumerate(self.models):
+            try:
+                return await asyncio.wait_for(
+                    self._call(response, candidates, topic, model=name),
+                    timeout=self.timeout,
+                )
+            except (LLMResponseError, TimeoutError):
+                # A schema violation is the model's answer, not its absence,
+                # and a timeout is handled by the retry loop above.
+                raise
+            except Exception as exc:  # noqa: BLE001
+                last = exc
+                if not self._should_fall_back(exc) or index == len(self.models) - 1:
+                    raise
+                logger.warning(
+                    "Model %s unavailable, falling back to %s: %s",
+                    name, self.models[index + 1], str(exc)[:140],
+                )
+
+        raise LLMProviderError(f"All models failed: {last}")
 
     @property
     def prompt_version(self) -> str:

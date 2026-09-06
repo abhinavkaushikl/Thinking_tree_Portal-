@@ -264,3 +264,54 @@ export async function summarizeSession(
   }
   return res.json();
 }
+
+/** One choice. `why` is present on every option, right and wrong, so a
+ *  selection can be explained without another round trip. */
+export interface QuestionOption {
+  id: string;
+  text: string;
+  correct: boolean;
+  why: string;
+}
+
+export interface Question {
+  id: string;
+  stem: string;
+  options: QuestionOption[];
+  explanation: string;
+  /** A term from the reader's own tree, or "" when there is nothing to link. */
+  revise: string;
+}
+
+export interface QuestionnaireResponse {
+  topic: string;
+  level: string;
+  focus: string;
+  questions: Question[];
+}
+
+/**
+ * A paper on what the reader explored.
+ *
+ * The level is deliberately not a parameter: it comes from the session, set
+ * when they chose it at the start. A client that could ask for an easier paper
+ * would be letting them grade their own understanding.
+ */
+export async function buildQuestionnaire(
+  sessionId: string,
+  focus = "",
+): Promise<QuestionnaireResponse> {
+  const res = await fetch(`/api/v1/sessions/${sessionId}/questionnaire`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ focus, count: 10 }),
+  });
+  if (!res.ok) {
+    const detail = await res
+      .json()
+      .then((d) => d?.detail)
+      .catch(() => null);
+    throw new Error(detail || "Could not set your questions right now");
+  }
+  return res.json();
+}

@@ -78,19 +78,39 @@ class LLMService:
         )
 
     @staticmethod
-    def _cache_key(system_prompt: str, user_prompt: str) -> str:
+    def _cache_key(
+        system_prompt: str, user_prompt: str, max_tokens: int | None = None
+    ) -> str:
+        # The ceiling is part of the key: a cached answer written under a
+        # smaller budget may be a truncated one, and serving that back to a
+        # caller who asked for room would hide the very failure it prevents.
         raw = f"{system_prompt}||{user_prompt}"
+        if max_tokens:
+            raw = f"{raw}||max_tokens={max_tokens}"
         return f"llm:{hashlib.sha256(raw.encode()).hexdigest()}"
 
-    async def invoke(self, system_prompt: str, user_prompt: str) -> str:
+    async def invoke(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        max_tokens: int | None = None,
+    ) -> str:
         """
         1. Check Redis cache → if hit, return immediately (0ms LLM cost)
         2. Acquire semaphore slot (wait if at max concurrency)
         3. Call LLM asynchronously (non-blocking)
         4. Cache the result in Redis
         5. Return response
+
+        `max_tokens` raises the output ceiling for one call. Most calls write
+        prose and fit the configured default comfortably; a call that must
+        return a large STRUCTURED document does not, and truncation there is
+        not a shorter answer but an unparseable one. The cache key includes it,
+        because the same prompt under a smaller ceiling is a different — and
+        possibly truncated — result.
         """
-        cache_key = self._cache_key(system_prompt, user_prompt)
+        cache_key = self._cache_key(system_prompt, user_prompt, max_tokens)
 
         try:
             cached = await self._cache.get(cache_key)
@@ -106,7 +126,7 @@ class LLMService:
         ]
 
         async with self._semaphore:
-            result = await self._invoke_with_fallback(messages)
+            result = await self._invoke_with_fallback(messages, max_tokens=max_tokens)
 
         try:
             await self._cache.set(cache_key, result, ttl=self._cache_ttl)
@@ -141,7 +161,7 @@ class LLMService:
         text = str(exc).lower()
         return any(marker in text for marker in cls._FALLBACK_WORTHY)
 
-    async def _invoke_with_fallback(self, messages) -> str:
+    async def _invoke_with_fallback(self, messages, *, max_tokens: int | None = None) -> str:
         """Walk the model chain, retrying each before moving on.
 
         Retry first, THEN fall back. A brief rate limit clears in under a
@@ -158,7 +178,7 @@ class LLMService:
         for index, name in enumerate(self._models):
             try:
                 result = await self._invoke_with_retry(
-                    messages, client=self._clients[name]
+                    messages, client=self._clients[name], max_tokens=max_tokens
                 )
                 if index > 0:
                     logger.warning(
@@ -179,7 +199,14 @@ class LLMService:
 
         raise RuntimeError(f"Failed to get response from LLM: {last}")
 
-    async def _invoke_with_retry(self, messages, attempts: int = 3, client=None) -> str:
+    async def _invoke_with_retry(
+        self,
+        messages,
+        attempts: int = 3,
+        client=None,
+        *,
+        max_tokens: int | None = None,
+    ) -> str:
         """Call the model, retrying only failures a later attempt can resolve.
 
         A malformed request or a bad key fails identically every time, so it is
@@ -190,7 +217,12 @@ class LLMService:
 
         for attempt in range(1, attempts + 1):
             try:
-                response = await (client or self._llm).ainvoke(messages)
+                target = client or self._llm
+                response = await (
+                    target.ainvoke(messages, max_tokens=max_tokens)
+                    if max_tokens
+                    else target.ainvoke(messages)
+                )
                 return response.content
             except Exception as e:
                 last = e

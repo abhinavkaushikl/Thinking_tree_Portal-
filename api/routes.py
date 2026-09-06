@@ -35,6 +35,8 @@ from models.schemas import (
     ExplainTermResponse,
     TermMarker,
     SessionSummaryResponse,
+    QuestionnaireRequest,
+    QuestionnaireResponse,
     TermsResponse,
     TermTreeNode,
     TermTreeResponse,
@@ -536,4 +538,80 @@ async def summarize_session(
 
     return SessionSummaryResponse(
         topic=topic, term_count=len(terms), summary=summary
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/questionnaire",
+    response_model=QuestionnaireResponse,
+    summary="Test the reader on what they explored, at the level they chose",
+)
+async def questionnaire(
+    session_id: str,
+    request: QuestionnaireRequest,
+    session_svc: SessionService = Depends(get_session_service),
+    orchestrator: AgentOrchestrator = Depends(get_orchestrator),
+    generations: GenerationService = Depends(get_generation_service),
+):
+    """
+    On demand from tree mode, like the recap.
+
+    The difficulty comes from the session, not the request body. The reader
+    picked their level at /clarify and the paper honours it — a client cannot
+    ask for an easier one, because a self-selected easy paper would tell them
+    nothing about what they actually know.
+
+    Returns an empty paper rather than an error when nothing has been opened,
+    so the button can say "explore something first" instead of failing.
+    """
+    state = await session_svc.get(session_id)
+    if state is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    topic = state.get("topic", "")
+    level = state.get("level", "") or "intermediate"
+
+    terms = await generations.explored_terms(session_id)
+    if not terms:
+        return QuestionnaireResponse(topic=topic, level=level, questions=[])
+
+    focus = request.focus.strip()
+    if focus:
+        # Scope down to that concept and everything reached from inside it:
+        # a paper on one term should still be able to ask how it connects.
+        known = {t["term"].lower(): t for t in terms}
+        anchor = known.get(focus.lower())
+        if anchor is None:
+            raise HTTPException(
+                status_code=404, detail=f"'{focus}' was not explored this session"
+            )
+        keep = {anchor["term_id"]}
+        for t in terms:  # oldest-first, so parents precede their children
+            if t["parent_term_id"] in keep:
+                keep.add(t["term_id"])
+        terms = [t for t in terms if t["term_id"] in keep]
+        focus = anchor["term"]
+
+    try:
+        questions = await orchestrator.handle_questionnaire(
+            topic=topic,
+            terms=terms,
+            level=level,
+            count=request.count,
+            focus=focus,
+        )
+    except ValueError as e:
+        # The model answered, but not usably. Distinct from it being down.
+        logger.error("Questionnaire unusable for %s: %s", session_id, e)
+        raise HTTPException(
+            status_code=502, detail="Could not set your questions right now"
+        ) from e
+    except Exception as e:
+        logger.error("Questionnaire failed for %s: %s", session_id, e)
+        raise HTTPException(
+            status_code=502, detail="Could not set your questions right now"
+        ) from e
+
+    return QuestionnaireResponse(
+        topic=topic, level=level, focus=focus, questions=questions
     )

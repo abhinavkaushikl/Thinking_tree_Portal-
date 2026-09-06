@@ -21,12 +21,11 @@
   padding: 0.6rem 0.85rem;
 
   font-family: var(--system, ui-sans-serif, sans-serif);
-  font-size: 0.68rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 0.82rem;
+  letter-spacing: 0.005em;
   color: var(--star-dim, #9dacc7);
 
-  background: color-mix(in srgb, var(--deep, #060a17) 82%, transparent);
+  background: color-mix(in srgb, var(--deep, #060a17) 92%, transparent);
   border: 1px solid color-mix(in srgb, var(--star, #d5e0f2) 12%, transparent);
   border-radius: 999px;
   backdrop-filter: blur(8px);
@@ -99,9 +98,17 @@
   --map-paper:  #f7f2e8;
   --map-inset:  #efe8da;
   --map-ink:    #211d18;
-  --map-faint:  #a1968a;
-  --map-accent: #8a6a3e;
+  /* 4.63:1 on --map-paper. #a1968a measured 2.60:1, and this token sets the
+     label of every term the reader has NOT opened yet — the half of the map
+     that is meant to be read and chosen from. */
+  --map-faint:  #746c63;
+  --map-accent: #89693d;
+  /* Two weights, deliberately. --map-thread stays a hairline for rules that
+     only separate; --map-line is for marks that carry meaning (the edges that
+     say what descends from what, the pips that say where you are), which need
+     3:1 as graphical objects. #c9bda8 measured 1.66:1. */
   --map-thread: #c9bda8;
+  --map-line:   #938a7b;
 
   position: fixed;
   inset: 0;
@@ -133,7 +140,7 @@
 
 .tidy-edge {
   fill: none;
-  stroke: var(--map-thread);
+  stroke: var(--map-line);
   stroke-linecap: round;
 }
 
@@ -335,4 +342,238 @@
 @media (max-width: 1100px) {
   .tidy-wrap { padding: 0.25rem 1rem 0; }
   .tree-mode-head { padding: 1.25rem 1.25rem 0.5rem; }
+}
+
+/* --- the paper ----------------------------------------------------------- */
+/* Same stock and ink as the map and the recap. Right and wrong are carried by
+   a rule in the margin rather than a filled block of colour: this is a reading
+   surface, and a green or red panel would read as an alert on top of the page
+   instead of a mark on it. Verdict never rests on hue alone — the rule, the
+   weight and the wording each say it independently. */
+
+.tree-mode-tools {
+  display: flex;
+  align-items: baseline;
+  gap: 1.35rem;
+}
+
+.quiz {
+  display: flex;
+  flex-direction: column;
+  gap: 1.4rem;
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 0 0 3rem;
+}
+
+/* Where you are in the paper, as ten marks — a count in words would be one
+   more sentence to read before the question. */
+.quiz-progress {
+  display: flex;
+  gap: 0.3rem;
+}
+.quiz-pip {
+  height: 2px;
+  flex: 1;
+  background: var(--map-line);
+  transition: background-color 200ms var(--term-ease);
+}
+.quiz-pip[data-state="done"] { background: color-mix(in srgb, var(--map-accent) 55%, transparent); }
+.quiz-pip[data-state="current"] { background: var(--map-accent); }
+
+.quiz-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.quiz-count {
+  margin: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-family: var(--read, Georgia, serif);
+  font-size: 0.85rem;
+  font-style: italic;
+  color: var(--map-faint);
+}
+/* The level is stated, not tracked out in capitals — it explains why the
+   questions feel the way they do, which is worth one quiet word. */
+.quiz-level { color: var(--map-accent); }
+
+.quiz-stem {
+  margin: 0;
+  font-family: var(--read, Georgia, serif);
+  font-size: 1.3rem;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--map-ink);
+  max-width: 34em;
+}
+
+.quiz-options {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.quiz-option {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  cursor: pointer;
+  display: flex;
+  gap: 0.85rem;
+  align-items: baseline;
+  padding: 0.7rem 0.9rem;
+  font-family: var(--read, Georgia, serif);
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--map-ink);
+  background: var(--map-inset);
+  border-left: 2px solid transparent;
+  transition:
+    background-color 160ms var(--term-ease),
+    border-color 160ms var(--term-ease),
+    opacity 160ms var(--term-ease);
+}
+.quiz-option[data-state="open"]:hover,
+.quiz-option[data-state="open"]:focus-visible {
+  background: color-mix(in srgb, var(--map-accent) 9%, var(--map-inset));
+  border-left-color: color-mix(in srgb, var(--map-accent) 50%, transparent);
+}
+.quiz-option:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--map-accent) 45%, transparent);
+  outline-offset: 3px;
+}
+.quiz-option:disabled { cursor: default; }
+
+.quiz-option[data-state="right"] {
+  border-left-color: #4a6b3a;
+  background: color-mix(in srgb, #4a6b3a 8%, var(--map-inset));
+}
+.quiz-option[data-state="wrong"] {
+  border-left-color: #9a4a3a;
+  background: color-mix(in srgb, #9a4a3a 8%, var(--map-inset));
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, #9a4a3a 55%, transparent);
+  text-decoration-thickness: 1px;
+}
+/* The two they did not pick recede rather than vanish — still readable if
+   they want to check, but plainly not part of the answer. 0.65 is the point
+   where "still readable" is literally true: 0.42 rendered the ink at 2.51:1,
+   which is below the floor for text a reader is invited to go back over. */
+.quiz-option[data-state="muted"] { opacity: 0.65; }
+
+.quiz-key {
+  font-style: italic;
+  color: var(--map-faint);
+  min-width: 1ch;
+}
+.quiz-text { flex: 1; }
+
+.quiz-why {
+  overflow: hidden;
+  margin: 0.35rem 0 0.2rem 1.75rem;
+  font-family: var(--read, Georgia, serif);
+  font-size: 0.93rem;
+  line-height: 1.6;
+  color: color-mix(in srgb, var(--map-ink) 78%, var(--map-paper));
+  border-left: 1px solid var(--map-thread);
+  padding-left: 0.85rem;
+}
+.quiz-why[data-state="right"] { border-left-color: color-mix(in srgb, #4a6b3a 60%, transparent); }
+.quiz-why[data-state="wrong"] { border-left-color: color-mix(in srgb, #9a4a3a 60%, transparent); }
+
+.quiz-after {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--map-thread);
+}
+
+.quiz-explain {
+  margin: 0;
+  font-family: var(--read, Georgia, serif);
+  font-size: 1rem;
+  line-height: 1.65;
+  color: var(--map-ink);
+  max-width: 36em;
+}
+
+.quiz-actions {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+
+.quiz-next,
+.quiz-revise {
+  all: unset;
+  cursor: pointer;
+  font-family: var(--read, Georgia, serif);
+  font-size: 0.9rem;
+  font-style: italic;
+  color: var(--map-accent);
+  padding: 0.15rem 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--map-accent) 40%, transparent);
+  transition: border-color 160ms var(--term-ease);
+}
+.quiz-next:hover,
+.quiz-next:focus-visible,
+.quiz-revise:hover,
+.quiz-revise:focus-visible {
+  border-bottom-color: var(--map-accent);
+}
+.quiz-next:focus-visible,
+.quiz-revise:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--map-accent) 45%, transparent);
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+.quiz-next { margin-left: auto; }
+
+/* --- the score card ------------------------------------------------------ */
+
+.quiz-score {
+  margin: 0;
+  font-family: var(--read, Georgia, serif);
+  font-size: 2.6rem;
+  font-weight: 400;
+  color: var(--map-ink);
+}
+
+.quiz-clear,
+.quiz-revise-lead {
+  margin: 0;
+  font-family: var(--read, Georgia, serif);
+  font-size: 1rem;
+  font-style: italic;
+  color: var(--map-faint);
+}
+
+.quiz-revise-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.quiz-revise-plain {
+  font-family: var(--read, Georgia, serif);
+  font-size: 0.95rem;
+  color: color-mix(in srgb, var(--map-ink) 70%, var(--map-paper));
+}
+
+@media (max-width: 640px) {
+  .tree-mode-tools { gap: 0.9rem; flex-wrap: wrap; }
+  .quiz-stem { font-size: 1.15rem; }
+  .quiz-actions { flex-direction: column; align-items: flex-start; gap: 0.8rem; }
+  .quiz-next { margin-left: 0; }
 }

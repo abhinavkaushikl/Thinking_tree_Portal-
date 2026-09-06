@@ -11,8 +11,14 @@
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Questionnaire } from "@/components/terms/Questionnaire";
 import { TidyTree } from "@/components/terms/TidyTree";
-import { summarizeSession, type TermTreeNode } from "@/lib/api";
+import {
+  buildQuestionnaire,
+  summarizeSession,
+  type QuestionnaireResponse,
+  type TermTreeNode,
+} from "@/lib/api";
 
 interface Props {
   open: boolean;
@@ -92,6 +98,9 @@ export function TermTreeMode({
   const [recap, setRecap] = useState<string | null>(null);
   const [recapping, setRecapping] = useState(false);
   const [recapError, setRecapError] = useState<string | null>(null);
+  const [paper, setPaper] = useState<QuestionnaireResponse | null>(null);
+  const [setting, setSetting] = useState(false);
+  const [paperError, setPaperError] = useState<string | null>(null);
   const still = useReducedMotion();
   // The API already returns a connected tree; the layout only needs its edges.
   const opened = useMemo(
@@ -103,6 +112,8 @@ export function TermTreeMode({
     if (!sessionId || recapping) return;
     setRecapping(true);
     setRecapError(null);
+    setPaper(null);
+    setPaperError(null);
     try {
       const res = await summarizeSession(sessionId);
       setRecap(res.summary);
@@ -113,12 +124,42 @@ export function TermTreeMode({
     }
   }, [sessionId, recapping]);
 
+  const askForPaper = useCallback(async () => {
+    if (!sessionId || setting) return;
+    setSetting(true);
+    setPaperError(null);
+    setRecap(null);
+    setRecapError(null);
+    try {
+      setPaper(await buildQuestionnaire(sessionId));
+    } catch (e) {
+      setPaperError(e instanceof Error ? e.message : "Something went wrong.");
+    } finally {
+      setSetting(false);
+    }
+  }, [sessionId, setting]);
+
   // A new term opened means the old recap is about a smaller journey than the
-  // reader has now taken, so it is dropped rather than shown stale.
+  // reader has now taken, so it is dropped rather than shown stale. The paper
+  // goes with it — questions set before they read more are the wrong paper.
   useEffect(() => {
     setRecap(null);
     setRecapError(null);
+    setPaper(null);
+    setPaperError(null);
   }, [opened]);
+
+  // "Revise this" jumps from a wrong answer back to the node it came from,
+  // which means leaving the paper — the explanation is the thing they need.
+  const revise = useCallback(
+    (term: string) => {
+      const node = nodes.find(
+        (n) => n.kind === "term" && n.label.toLowerCase() === term.toLowerCase(),
+      );
+      if (node) onOpen(node.id, node.label);
+    },
+    [nodes, onOpen],
+  );
 
   const items = useMemo(
     () =>
@@ -168,19 +209,41 @@ export function TermTreeMode({
             <h2 className="tree-mode-title">{topic || "Your exploration"}</h2>
             <p className="tree-mode-count">{opened} opened</p>
             {opened > 0 && (
-              <button
-                type="button"
-                className="tree-mode-recap"
-                onClick={recap ? () => setRecap(null) : askForRecap}
-                disabled={recapping}
-                data-cursor={recap ? "Back to map" : "Summarise"}
-              >
-                {recapping
-                  ? "Writing…"
-                  : recap
-                    ? "Back to the map"
-                    : "Revise what you learned"}
-              </button>
+              <div className="tree-mode-tools">
+                <button
+                  type="button"
+                  className="tree-mode-recap"
+                  onClick={recap ? () => setRecap(null) : askForRecap}
+                  disabled={recapping || setting}
+                  data-cursor={recap ? "Back to map" : "Summarise"}
+                >
+                  {recapping
+                    ? "Writing…"
+                    : recap
+                      ? "Back to the map"
+                      : "Revise what you learned"}
+                </button>
+                <button
+                  type="button"
+                  className="tree-mode-recap"
+                  onClick={
+                    paper || paperError
+                      ? () => {
+                          setPaper(null);
+                          setPaperError(null);
+                        }
+                      : askForPaper
+                  }
+                  disabled={recapping || setting}
+                  data-cursor={paper ? "Back to map" : "Test me"}
+                >
+                  {setting
+                    ? "Setting…"
+                    : paper || paperError
+                      ? "Back to the map"
+                      : "Test yourself"}
+                </button>
+              </div>
             )}
             <button
               type="button"
@@ -194,7 +257,37 @@ export function TermTreeMode({
           </header>
 
           <AnimatePresence mode="wait" initial={false}>
-            {recap || recapError ? (
+            {paper || paperError ? (
+              <motion.article
+                key="quiz"
+                className="recap"
+                initial={still ? { opacity: 0 } : { opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, transition: { duration: 0.12 } }}
+                transition={
+                  still ? { duration: 0.12 } : { type: "spring", stiffness: 240, damping: 28 }
+                }
+              >
+                {paperError ? (
+                  <>
+                    <p className="recap-error">{paperError}</p>
+                    <button type="button" className="tree-mode-recap" onClick={askForPaper}>
+                      Try again
+                    </button>
+                  </>
+                ) : paper && paper.questions.length > 0 ? (
+                  <Questionnaire
+                    questions={paper.questions}
+                    level={paper.level}
+                    onRevise={revise}
+                  />
+                ) : (
+                  <p className="recap-error">
+                    Open a few more terms and there will be something to ask about.
+                  </p>
+                )}
+              </motion.article>
+            ) : recap || recapError ? (
               <motion.article
                 key="recap"
                 className="recap"
