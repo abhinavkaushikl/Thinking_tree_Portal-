@@ -8,6 +8,8 @@ arithmetic in it.
 
 from __future__ import annotations
 
+import os
+
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 
 from api.dependencies import get_auth_service
@@ -31,7 +33,10 @@ _SETTINGS = load_config().get("auth") or {}
 # Secure cookies require HTTPS, which localhost is not. Driven by config rather
 # than by guessing from the request, so a deployment cannot accidentally serve
 # insecure cookies because a proxy header was missing.
-_SECURE_COOKIES = bool(_SETTINGS.get("secure_cookies", False))
+_SECURE_COOKIES = (
+    os.getenv("SECURE_COOKIES", "").strip().lower() in ("1", "true")
+    or bool(_SETTINGS.get("secure_cookies", False))
+)
 _SESSION_DAYS = int(_SETTINGS.get("session_days", 30))
 
 
@@ -102,7 +107,10 @@ def _require_same_origin(request: Request) -> None:
     if not origin:
         return
 
-    allowed = _SETTINGS.get("allowed_origins") or []
+    allowed = list(_SETTINGS.get("allowed_origins") or [])
+    env_origins = os.getenv("ALLOWED_ORIGINS", "")
+    if env_origins:
+        allowed.extend(o.strip() for o in env_origins.split(",") if o.strip())
     if origin in allowed:
         return
 
