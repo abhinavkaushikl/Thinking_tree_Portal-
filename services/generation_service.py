@@ -545,7 +545,13 @@ async def create_pool(dsn: str, *, min_size: int = 1, max_size: int = 5):
     """
     try:
         pool = await asyncpg.create_pool(
-            dsn, min_size=min_size, max_size=max_size, command_timeout=10
+            dsn,
+            min_size=min_size,
+            max_size=max_size,
+            command_timeout=10,
+            # Supabase transaction pooler (Supavisor) does not support prepared
+            # statements — each query may land on a different backend connection.
+            statement_cache_size=0,
         )
         async with pool.acquire() as conn:
             await conn.execute("SELECT 1")
