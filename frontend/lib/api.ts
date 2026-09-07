@@ -93,8 +93,7 @@ export interface HealthResponse {
   version: string;
 }
 
-const API_ORIGIN = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
-const BASE = `${API_ORIGIN}/api/v1`;
+const BASE = "/api/v1";
 
 export class ApiError extends Error {
   readonly status: number;
