@@ -36,16 +36,24 @@ logger = get_logger(__name__)
 class CacheService:
     def __init__(self) -> None:
         config = load_config()
-        redis_url = os.getenv("REDIS_URL", config["redis"]["url"])
-        self._redis: redis.Redis = redis.from_url(
-            redis_url,
-            decode_responses=True,
-            socket_connect_timeout=5,
-            retry_on_timeout=True,
-        )
-        logger.info("Cache service initialized: %s", redis_url)
+        redis_url = os.getenv("REDIS_URL", "").strip() or config["redis"]["url"]
+        try:
+            self._redis: redis.Redis = redis.from_url(
+                redis_url,
+                decode_responses=True,
+                socket_connect_timeout=5,
+                retry_on_timeout=True,
+            )
+            self._available = True
+            logger.info("Cache service initialized: %s", redis_url)
+        except Exception as e:
+            logger.warning("Redis unavailable (%s), running without cache", e)
+            self._redis = None
+            self._available = False
 
     async def get(self, key: str) -> str | None:
+        if not self._available:
+            return None
         try:
             return await self._redis.get(key)
         except redis.RedisError as e:
@@ -53,6 +61,8 @@ class CacheService:
             return None
 
     async def set(self, key: str, value: str, ttl: int = 86400) -> None:
+        if not self._available:
+            return
         try:
             await self._redis.set(key, value, ex=ttl)
         except redis.RedisError as e:
@@ -82,10 +92,13 @@ class CacheService:
         return int(count)
 
     async def ping(self) -> bool:
+        if not self._available:
+            return False
         try:
             return await self._redis.ping()
         except redis.RedisError:
             return False
 
     async def close(self) -> None:
-        await self._redis.aclose()
+        if self._redis:
+            await self._redis.aclose()
