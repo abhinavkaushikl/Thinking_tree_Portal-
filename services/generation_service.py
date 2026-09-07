@@ -44,10 +44,16 @@ logger = get_logger(__name__)
 
 # The row's own INSERT fires the trigger that emits response.created, so this
 # statement is the entire integration with the NLP pipeline.
+_ENSURE_SESSION = """
+    INSERT INTO sessions (session_id, user_id, title, status)
+    VALUES ($1, 'anonymous', $2, 'active')
+    ON CONFLICT (session_id) DO NOTHING
+"""
+
 _INSERT = """
     INSERT INTO generations (
         session_id, parent_generation_id, user_query,
-        full_response, model, prompt_version, metadata
+        response_text, model_name, prompt_version, metadata
     )
     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
     RETURNING generation_id
@@ -95,6 +101,13 @@ class GenerationService:
 
         try:
             async with self._pool.acquire() as conn:
+                # Ensure a PostgreSQL session row exists — Redis sessions are
+                # the source of truth, but generations FK to this table.
+                await conn.execute(
+                    _ENSURE_SESSION,
+                    uuid.UUID(session_id),
+                    (user_query or "")[:500] or None,
+                )
                 generation_id = await conn.fetchval(
                     _INSERT,
                     uuid.UUID(session_id),
@@ -405,7 +418,7 @@ _SELECT_TERMS = """
 _SELECT_TERM = """
     SELECT t.generation_id, t.term_id, t.term, t.definition, t.relevance,
            t.context, t.difficulty, t.explanation,
-           g.user_query, g.full_response
+           g.user_query, g.response_text AS full_response
       FROM generation_terms t
       JOIN generations g USING (generation_id)
      WHERE g.session_id = $1 AND lower(t.term) = lower($2)
