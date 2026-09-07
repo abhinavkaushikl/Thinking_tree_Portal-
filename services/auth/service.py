@@ -17,6 +17,7 @@ import asyncpg
 from services.auth.errors import (
     AccountExistsError,
     AuthError,
+    GoogleAccountConflictError,
     InvalidCredentialsError,
     RateLimitedError,
     WeakPasswordError,
@@ -193,6 +194,47 @@ class AuthService:
 
         logger.info("Account created: %s", user.id)
         return user, token
+
+    async def google_login(
+        self, *, subject: str, email: str, name: str | None,
+        user_agent: str | None = None, ip: str | None = None,
+    ) -> tuple[UserRow, str]:
+        user = await self._repo.find_by_google_subject(subject)
+        if user is None:
+            existing = await self._repo.find_by_email(email)
+            if existing is not None:
+                raise GoogleAccountConflictError()
+            token = secrets.token_urlsafe(32)
+            expires = datetime.now(timezone.utc) + self._absolute
+            try:
+                user, _ = await self._repo.create_google_user_with_session(
+                    subject=subject, email=email, name=name,
+                    token_hash=_sha256(token), expires_at=expires,
+                    user_agent=(user_agent or "")[:400] or None, ip=ip,
+                )
+            except asyncpg.UniqueViolationError:
+                # A second callback can race the first one. It is only safe to
+                # continue when the same immutable Google subject won.
+                user = await self._repo.find_by_google_subject(subject)
+                if user is None:
+                    raise GoogleAccountConflictError() from None
+                token, _ = await self._issue_session(user.id, user_agent=user_agent, ip=ip)
+                await self._repo.touch_login(user.id)
+                return user, token
+            return user, token
+
+        token, _ = await self._issue_session(user.id, user_agent=user_agent, ip=ip)
+        await self._repo.touch_login(user.id)
+        return user, token
+
+    async def create_google_oauth_state(self, state: str, *, expires_at_seconds: int) -> None:
+        await self._repo.create_oauth_state(
+            _sha256(state),
+            datetime.now(timezone.utc) + timedelta(seconds=expires_at_seconds),
+        )
+
+    async def consume_google_oauth_state(self, state: str) -> bool:
+        return await self._repo.consume_oauth_state(_sha256(state))
 
     # --------------------------------------------------------------- login
 

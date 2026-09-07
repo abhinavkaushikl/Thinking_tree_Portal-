@@ -43,6 +43,11 @@ class AccountExistsError(AuthError):
     message = "An account with this email already exists."
 
 
+class GoogleAccountConflictError(AuthError):
+    status = 409
+    message = "This email already has a password account. Sign in with your password first."
+
+
 class WeakPasswordError(AuthError):
     status = 422
     message = "Please choose a longer password."

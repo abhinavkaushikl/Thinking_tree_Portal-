@@ -9,8 +9,13 @@ arithmetic in it.
 from __future__ import annotations
 
 import os
+import secrets
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+import httpx
+from authlib.jose import JsonWebKey, jwt
+from fastapi.responses import RedirectResponse
 
 from api.dependencies import get_auth_service
 from models.schemas import (
@@ -38,6 +43,28 @@ _SECURE_COOKIES = (
     or bool(_SETTINGS.get("secure_cookies", False))
 )
 _SESSION_DAYS = int(_SETTINGS.get("session_days", 30))
+_OAUTH_STATE_COOKIE = "tt_oauth_state"
+_OAUTH_STATE_SECONDS = 600
+
+
+def _allowed_origins() -> list[str]:
+    configured = os.getenv("ALLOWED_ORIGINS", "").strip()
+    if configured:
+        return [origin.strip() for origin in configured.split(",") if origin.strip()]
+    return list(_SETTINGS.get("allowed_origins") or [])
+
+
+def _frontend_url() -> str:
+    return os.getenv("FRONTEND_URL", "http://localhost:3000").strip().rstrip("/")
+
+
+def _google_settings() -> tuple[str, str, str] | None:
+    client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    client_secret = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+    redirect_uri = os.getenv("GOOGLE_REDIRECT_URI", "").strip()
+    if not client_id or not client_secret or not redirect_uri:
+        return None
+    return client_id, client_secret, redirect_uri
 
 
 def _set_session_cookie(response: Response, token: str) -> None:
@@ -107,10 +134,7 @@ def _require_same_origin(request: Request) -> None:
     if not origin:
         return
 
-    allowed = list(_SETTINGS.get("allowed_origins") or [])
-    env_origins = os.getenv("ALLOWED_ORIGINS", "")
-    if env_origins:
-        allowed.extend(o.strip() for o in env_origins.split(",") if o.strip())
+    allowed = _allowed_origins()
     if origin in allowed:
         return
 
@@ -127,6 +151,36 @@ def _require_same_origin(request: Request) -> None:
     raise HTTPException(status_code=403, detail="Request blocked.")
 
 
+def _set_oauth_state(response: Response, state: str) -> None:
+    response.set_cookie(
+        key=_OAUTH_STATE_COOKIE,
+        value=state,
+        max_age=_OAUTH_STATE_SECONDS,
+        httponly=True,
+        secure=_SECURE_COOKIES,
+        samesite="lax",
+        path="/api/auth/google",
+    )
+
+
+def _clear_oauth_state(response: Response) -> None:
+    response.delete_cookie(
+        key=_OAUTH_STATE_COOKIE,
+        httponly=True,
+        secure=_SECURE_COOKIES,
+        samesite="lax",
+        path="/api/auth/google",
+    )
+
+
+def _oauth_failure(error: str = "google_failed") -> RedirectResponse:
+    redirect = RedirectResponse(
+        url=f"{_frontend_url()}/login?{urlencode({'auth_error': error})}", status_code=303
+    )
+    _clear_oauth_state(redirect)
+    return redirect
+
+
 def _guard(svc: AuthService) -> None:
     if not svc.available:
         # Courses still work without PostgreSQL; authentication cannot.
@@ -134,6 +188,111 @@ def _guard(svc: AuthService) -> None:
             status_code=503,
             detail="Accounts are unavailable right now. Please try again shortly.",
         )
+
+
+@router.get("/google")
+async def google_start(svc: AuthService = Depends(get_auth_service)):
+    _guard(svc)
+    settings = _google_settings()
+    if settings is None:
+        raise HTTPException(status_code=503, detail="Google sign-in is not configured.")
+    client_id, _, redirect_uri = settings
+    state = secrets.token_urlsafe(32)
+    query = urlencode(
+        {
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": state,
+            "access_type": "online",
+            "prompt": "select_account",
+        }
+    )
+    redirect = RedirectResponse(
+        f"https://accounts.google.com/o/oauth2/v2/auth?{query}", status_code=303
+    )
+    await svc.create_google_oauth_state(state, expires_at_seconds=_OAUTH_STATE_SECONDS)
+    _set_oauth_state(redirect, state)
+    return redirect
+
+
+@router.get("/google/callback")
+async def google_callback(
+    request: Request,
+    svc: AuthService = Depends(get_auth_service),
+    user_agent: str | None = Header(default=None, alias="user-agent"),
+):
+    settings = _google_settings()
+    state = request.query_params.get("state", "")
+    cookie_state = request.cookies.get(_OAUTH_STATE_COOKIE, "")
+    if settings is None or not state or not cookie_state or not secrets.compare_digest(state, cookie_state):
+        return _oauth_failure("google_invalid_state")
+    if request.query_params.get("error") or not request.query_params.get("code"):
+        return _oauth_failure("google_cancelled")
+    _guard(svc)
+    if not await svc.consume_google_oauth_state(state):
+        return _oauth_failure("google_invalid_state")
+
+    client_id, client_secret, redirect_uri = settings
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            token_response = await client.post(
+                "https://oauth2.googleapis.com/token",
+                data={
+                    "code": request.query_params["code"],
+                    "client_id": client_id,
+                    "client_secret": client_secret,
+                    "redirect_uri": redirect_uri,
+                    "grant_type": "authorization_code",
+                },
+            )
+            token_response.raise_for_status()
+            token_data = token_response.json()
+            id_token = token_data.get("id_token")
+            if not id_token:
+                raise ValueError("Google response did not contain an ID token")
+            jwks_response = await client.get("https://www.googleapis.com/oauth2/v3/certs")
+            jwks_response.raise_for_status()
+            claims = jwt.decode(
+                id_token,
+                JsonWebKey.import_key_set(jwks_response.json()),
+                claims_options={
+                    "iss": {
+                        "essential": True,
+                        "values": ["https://accounts.google.com", "accounts.google.com"],
+                    },
+                    "aud": {"essential": True, "value": client_id},
+                    "exp": {"essential": True},
+                    "sub": {"essential": True},
+                },
+            )
+            claims.validate()
+    except Exception:
+        logger.warning("Google OAuth validation failed", exc_info=True)
+        return _oauth_failure("google_failed")
+
+    email = str(claims.get("email", "")).strip().lower()
+    subject = str(claims.get("sub", "")).strip()
+    if not email or not subject or claims.get("email_verified") is not True:
+        return _oauth_failure("google_failed")
+
+    try:
+        user, session_token = await svc.google_login(
+            subject=subject,
+            email=email,
+            name=claims.get("name"),
+            user_agent=user_agent,
+            ip=_client_ip(request),
+        )
+    except AuthError as e:
+        logger.info("Google sign-in rejected: %s", e.message)
+        return _oauth_failure("google_linking_required" if e.status == 409 else "google_failed")
+
+    redirect = RedirectResponse(url=f"{_frontend_url()}/", status_code=303)
+    _set_session_cookie(redirect, session_token)
+    _clear_oauth_state(redirect)
+    return redirect
 
 
 @router.post("/register", response_model=AuthResponse, status_code=201)

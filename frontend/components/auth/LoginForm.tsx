@@ -13,12 +13,12 @@
 
 import { motion, useReducedMotion } from "framer-motion";
 import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { pressable, rise, riseStill, stagger } from "@/motion/springs";
 import { Field } from "./Field";
 import { useMagnetic } from "./useSpringStyle";
 import { useAuth } from "./AuthProvider";
-import { AuthError } from "@/lib/authClient";
+import { AuthError, googleLoginUrl } from "@/lib/authClient";
 import { looksLikeEmail, type AuthMode } from "./auth";
 
 export function LoginForm() {
@@ -34,6 +34,18 @@ export function LoginForm() {
   const [touched, setTouched] = useState({ email: false, password: false });
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const error = new URLSearchParams(window.location.search).get("auth_error");
+    if (!error) return;
+    const messages: Record<string, string> = {
+      google_cancelled: "Google sign-in was cancelled.",
+      google_invalid_state: "Google sign-in expired. Please try again.",
+      google_linking_required: "This email already uses password sign-in. Sign in with your password.",
+      google_failed: "Google sign-in could not be completed. Please try again.",
+    };
+    setNotice(messages[error] ?? "Google sign-in could not be completed. Please try again.");
+  }, []);
 
   const signingUp = mode === "signup";
 
@@ -104,10 +116,7 @@ export function LoginForm() {
   );
 
   const withGoogle = useCallback(() => {
-    // Still the only unimplemented path. OAuth needs a provider, a client
-    // secret and a callback route — none of which exist — and a button that
-    // pretends otherwise is worse than one that says so.
-    setNotice("Google sign-in isn't connected yet. Use your email and password.");
+    window.location.assign(googleLoginUrl());
   }, []);
 
   return (

@@ -21,7 +21,13 @@ cd frontend && npm run dev          # proxies /api/* to :8000
 
 `next.config.mjs` rewrites `/api/*` onto the API, so the browser only ever
 talks to one origin and there is no CORS to maintain. Point it elsewhere
-with `THINK_TREE_API=https://… npm run dev`.
+with `THINK_TREE_API=https://api.example.com npm run dev`.
+
+For separate production deployments, set `THINK_TREE_API` at frontend build
+time to the public FastAPI origin. The browser continues to call `/api/*` on
+the frontend deployment, whose rewrite reaches the backend while preserving
+the first-party HttpOnly session cookie. Configure that frontend origin in the
+backend's `ALLOWED_ORIGINS`.
 
 ## The three environments
 

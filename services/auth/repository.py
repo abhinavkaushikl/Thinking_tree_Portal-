@@ -98,6 +98,17 @@ class AuthRepository:
         )
         return self._to_user(row, with_hash=True) if row else None
 
+    async def find_by_google_subject(self, subject: str) -> UserRow | None:
+        row = await self._pool.fetchrow(
+            """
+            SELECT id, email, name, email_verified, created_at,
+                   last_login_at, password_hash
+            FROM users WHERE google_subject = $1
+            """,
+            subject,
+        )
+        return self._to_user(row, with_hash=True) if row else None
+
     async def find_by_id(self, user_id: str) -> UserRow | None:
         row = await self._pool.fetchrow(
             """
@@ -158,6 +169,53 @@ class AuthRepository:
                 )
 
         return self._to_user(user), self._to_session(session)
+
+    async def create_google_user_with_session(
+        self, *, subject: str, email: str, name: str | None,
+        token_hash: str, expires_at: datetime,
+        user_agent: str | None, ip: str | None,
+    ) -> tuple[UserRow, SessionRow]:
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                user = await conn.fetchrow(
+                    """
+                    INSERT INTO users
+                        (email, password_hash, google_subject, name, email_verified)
+                    VALUES ($1, NULL, $2, $3, TRUE)
+                    RETURNING id, email, name, email_verified, created_at, last_login_at
+                    """,
+                    self.normalize_email(email), subject, (name or "").strip() or None,
+                )
+                session = await conn.fetchrow(
+                    """
+                    INSERT INTO auth_sessions
+                        (user_id, token_hash, expires_at, user_agent, ip)
+                    VALUES ($1, $2, $3, $4, $5)
+                    RETURNING id, user_id, created_at, last_used_at, expires_at
+                    """,
+                    user["id"], token_hash, expires_at, user_agent, ip,
+                )
+        return self._to_user(user), self._to_session(session)
+
+    # ---------------------------------------------------------- OAuth state
+
+    async def create_oauth_state(self, state_hash: str, expires_at: datetime) -> None:
+        await self._pool.execute(
+            "INSERT INTO auth_oauth_states (state_hash, expires_at) VALUES ($1, $2)",
+            state_hash,
+            expires_at,
+        )
+
+    async def consume_oauth_state(self, state_hash: str) -> bool:
+        row = await self._pool.fetchrow(
+            """
+            DELETE FROM auth_oauth_states
+            WHERE state_hash = $1 AND expires_at > now()
+            RETURNING id
+            """,
+            state_hash,
+        )
+        return row is not None
 
     async def touch_login(self, user_id: str) -> None:
         await self._pool.execute(

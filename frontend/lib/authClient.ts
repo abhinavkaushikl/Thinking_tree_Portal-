@@ -11,6 +11,8 @@
  * is deliberately nothing to store, refresh, or accidentally log.
  */
 
+// The browser intentionally talks to the frontend origin. Next rewrites this
+// path to THINK_TREE_API, keeping the HttpOnly session cookie first-party.
 const BASE = "/api/auth";
 
 export interface AuthUser {
@@ -61,6 +63,10 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     );
   }
   return data as T;
+}
+
+export function googleLoginUrl(): string {
+  return `${BASE}/google`;
 }
 
 export function register(input: {

@@ -93,7 +93,8 @@ export interface HealthResponse {
   version: string;
 }
 
-const BASE = "/api/v1";
+const API_ORIGIN = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
+const BASE = `${API_ORIGIN}/api/v1`;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -167,7 +168,7 @@ export const api = {
  */
 export async function fetchTerms(sessionId: string): Promise<TermMarker[]> {
   try {
-    const res = await fetch(`/api/v1/sessions/${sessionId}/terms`);
+    const res = await fetch(`${BASE}/sessions/${sessionId}/terms`);
     if (!res.ok) return [];
     const data: TermsResponse = await res.json();
     return data.terms ?? [];
@@ -194,7 +195,7 @@ export async function explainTerm(
   // nested term open THAT term rather than re-opening the panel you are in.
   const query = termId ? `?term_id=${encodeURIComponent(termId)}` : "";
   const res = await fetch(
-    `/api/v1/sessions/${sessionId}/terms/${encodeURIComponent(term)}/explain${query}`,
+    `${BASE}/sessions/${sessionId}/terms/${encodeURIComponent(term)}/explain${query}`,
     { method: "POST" },
   );
   if (!res.ok) {
@@ -231,7 +232,7 @@ export interface TermTreeResponse {
  */
 export async function fetchTermTree(sessionId: string): Promise<TermTreeResponse> {
   try {
-    const res = await fetch(`/api/v1/sessions/${sessionId}/term-tree`);
+    const res = await fetch(`${BASE}/sessions/${sessionId}/term-tree`);
     if (!res.ok) return { topic: "", count: 0, nodes: [] };
     return await res.json();
   } catch {

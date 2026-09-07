@@ -22,6 +22,7 @@ This is where we add cross-cutting concerns:
 """
 
 from contextlib import asynccontextmanager
+import os
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -34,6 +35,13 @@ from utils.config_loader import load_config
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+
+def _allowed_origins(config: dict) -> list[str]:
+    configured = os.getenv("ALLOWED_ORIGINS", "").strip()
+    if configured:
+        return [origin.strip() for origin in configured.split(",") if origin.strip()]
+    return list((config.get("auth") or {}).get("allowed_origins") or [])
 
 
 @asynccontextmanager
@@ -69,7 +77,7 @@ def create_app() -> FastAPI:
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=_allowed_origins(config),
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

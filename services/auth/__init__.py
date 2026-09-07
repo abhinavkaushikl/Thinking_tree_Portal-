@@ -14,6 +14,7 @@ and nothing in either that knows what HTTP is.
 from services.auth.errors import (
     AccountExistsError,
     AuthError,
+    GoogleAccountConflictError,
     InvalidCredentialsError,
     RateLimitedError,
     WeakPasswordError,
@@ -27,6 +28,7 @@ __all__ = [
     "AuthRepository",
     "AuthService",
     "AccountExistsError",
+    "GoogleAccountConflictError",
     "InvalidCredentialsError",
     "PasswordHasher",
     "RateLimitedError",

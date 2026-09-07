@@ -58,7 +58,9 @@ CREATE TABLE IF NOT EXISTS users (
     -- the string. TEXT rather than a fixed width because those parameters are
     -- expected to change as hardware does, and a CHAR(n) would have to be
     -- migrated when they do.
-    password_hash   TEXT         NOT NULL,
+    password_hash   TEXT,
+
+    google_subject  TEXT,
 
     name            TEXT,
 
@@ -73,13 +75,21 @@ CREATE TABLE IF NOT EXISTS users (
     CONSTRAINT ck_users_email_shape     CHECK (email LIKE '%_@_%.__%'),
     -- An argon2 hash always starts with its algorithm marker. This makes it
     -- impossible to write a plaintext password into the column by accident.
-    CONSTRAINT ck_users_hash_is_hashed  CHECK (password_hash LIKE '$argon2%')
+    CONSTRAINT ck_users_hash_is_hashed  CHECK (password_hash IS NULL OR password_hash LIKE '$argon2%')
 );
 
 -- Case-insensitive uniqueness. The repository lowercases before writing, so
 -- this is belt and braces — but it is the braces that hold when some future
 -- caller forgets.
 CREATE UNIQUE INDEX IF NOT EXISTS ux_users_email_lower ON users (lower(email));
+
+-- Existing deployments may have applied this migration before Google support.
+-- CREATE TABLE IF NOT EXISTS does not alter an existing table, so keep these
+-- changes explicitly additive and safe to run repeatedly.
+ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS google_subject TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_users_google_subject
+    ON users (google_subject) WHERE google_subject IS NOT NULL;
 
 
 -- -----------------------------------------------------------------------------
@@ -121,6 +131,23 @@ CREATE INDEX IF NOT EXISTS ix_auth_sessions_user       ON auth_sessions (user_id
 -- Partial: the sweeper only ever asks for rows that have already expired, and
 -- that set is tiny compared to the table.
 CREATE INDEX IF NOT EXISTS ix_auth_sessions_expires    ON auth_sessions (expires_at);
+
+
+-- -----------------------------------------------------------------------------
+--  auth_oauth_states
+-- -----------------------------------------------------------------------------
+-- One-time, short-lived state records for OAuth CSRF protection. The browser
+-- receives only the raw random value in an HttpOnly cookie; PostgreSQL retains
+-- only its SHA-256 hash and consumes it atomically on callback.
+CREATE TABLE IF NOT EXISTS auth_oauth_states (
+    id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    state_hash  CHAR(64)    NOT NULL UNIQUE,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at  TIMESTAMPTZ NOT NULL,
+    CONSTRAINT ck_auth_oauth_states_expiry CHECK (expires_at > created_at)
+);
+CREATE INDEX IF NOT EXISTS ix_auth_oauth_states_expires
+    ON auth_oauth_states (expires_at);
 
 
 -- -----------------------------------------------------------------------------
