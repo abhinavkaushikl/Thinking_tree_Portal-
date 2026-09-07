@@ -68,9 +68,16 @@ async def init_services() -> None:
 
     _cache = CacheService()
     _session = SessionService(_cache)
-    _llm = LLMService(_cache)
-    _orchestrator = AgentOrchestrator(_llm)
-    _explanation = ExplanationService(_llm)
+
+    try:
+        _llm = LLMService(_cache)
+        _orchestrator = AgentOrchestrator(_llm)
+        _explanation = ExplanationService(_llm)
+    except Exception as e:
+        logger.warning("LLM services unavailable: %s", e)
+        _llm = None
+        _orchestrator = None
+        _explanation = None
 
     try:
         _transcription = TranscriptionService()
@@ -82,11 +89,15 @@ async def init_services() -> None:
     pg = config.get("postgres", {})
     dsn = os.getenv("POSTGRES_URL") or pg.get("url")
     if dsn:
-        _pg_pool = await create_pool(
-            dsn,
-            min_size=int(pg.get("min_size", 1)),
-            max_size=int(pg.get("max_size", 5)),
-        )
+        try:
+            _pg_pool = await create_pool(
+                dsn,
+                min_size=int(pg.get("min_size", 1)),
+                max_size=int(pg.get("max_size", 5)),
+            )
+        except Exception as e:
+            logger.warning("PostgreSQL unavailable: %s", e)
+            _pg_pool = None
     _generations = GenerationService(_pg_pool)
     _auth = AuthService(AuthRepository(_pg_pool), cache=_cache)
 
