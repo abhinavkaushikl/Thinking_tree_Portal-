@@ -228,12 +228,19 @@ class AuthService:
         return user, token
 
     async def create_google_oauth_state(self, state: str, *, expires_at_seconds: int) -> None:
+        if self._cache is not None:
+            await self._cache.set(
+                f"auth:oauth:{_sha256(state)}", "1", ttl=expires_at_seconds
+            )
+            return
         await self._repo.create_oauth_state(
             _sha256(state),
             datetime.now(timezone.utc) + timedelta(seconds=expires_at_seconds),
         )
 
     async def consume_google_oauth_state(self, state: str) -> bool:
+        if self._cache is not None and await self._cache.consume(f"auth:oauth:{_sha256(state)}"):
+            return True
         return await self._repo.consume_oauth_state(_sha256(state))
 
     # --------------------------------------------------------------- login

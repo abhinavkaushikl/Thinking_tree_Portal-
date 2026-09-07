@@ -68,6 +68,16 @@ class CacheService:
         except redis.RedisError as e:
             logger.warning("Redis SET failed for %s: %s", key[:20], e)
 
+    async def consume(self, key: str) -> bool:
+        """Read and delete a one-time value atomically."""
+        if not self._available:
+            return False
+        try:
+            return await self._redis.getdel(key) is not None
+        except redis.RedisError as e:
+            logger.warning("Redis GETDEL failed for %s: %s", key[:20], e)
+            return False
+
     async def incr(self, key: str, ttl: int) -> int:
         """Increment a counter, setting its expiry on first use.
 
