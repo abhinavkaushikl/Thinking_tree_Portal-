@@ -55,7 +55,10 @@ def _allowed_origins() -> list[str]:
 
 
 def _frontend_url() -> str:
-    return os.getenv("FRONTEND_URL", "http://localhost:3000").strip().rstrip("/")
+    frontend_url = os.getenv("FRONTEND_URL", "").strip().rstrip("/")
+    if not frontend_url:
+        raise HTTPException(status_code=503, detail="Google sign-in is not configured.")
+    return frontend_url
 
 
 def _google_settings() -> tuple[str, str, str] | None:

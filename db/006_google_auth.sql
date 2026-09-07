@@ -18,14 +18,4 @@ CREATE TABLE IF NOT EXISTS auth_oauth_states (
 CREATE INDEX IF NOT EXISTS ix_auth_oauth_states_expires
     ON auth_oauth_states (expires_at);
 
-CREATE TABLE IF NOT EXISTS auth_oauth_states (
-    id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-    state_hash  CHAR(64)    NOT NULL UNIQUE,
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    expires_at  TIMESTAMPTZ NOT NULL,
-    CONSTRAINT ck_auth_oauth_states_expiry CHECK (expires_at > created_at)
-);
-CREATE INDEX IF NOT EXISTS ix_auth_oauth_states_expires
-    ON auth_oauth_states (expires_at);
-
 COMMIT;
