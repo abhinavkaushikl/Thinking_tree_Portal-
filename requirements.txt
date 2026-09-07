@@ -14,3 +14,4 @@ asyncpg>=0.30.0
 # Required by FastAPI to accept UploadFile — the voice topic endpoint
 # receives an audio blob as multipart form data.
 python-multipart>=0.0.9
+argon2-cffi>=23.1.0
