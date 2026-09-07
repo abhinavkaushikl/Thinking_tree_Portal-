@@ -1,0 +1,313 @@
+/* ==========================================================================
+   WELCOME — the portal between authentication and learning.
+
+   One screen between sign-in and the cosmos. The reference image is present
+   only as atmosphere — blurred past recognition, darkened, split into two
+   depth layers that sway at different periods. The effect is a remembered
+   forest at night, not a photograph.
+
+   Layers, back to front:
+     0  we-bg       reference image, heavy blur, slow breathing
+     1  we-trees    same image, clipped to forest, different sway
+     2  we-sky      NightSky canvas (stars, meteors)
+     3  we-haze     painted gradients for atmosphere
+     4  we-veil     dark vignette — text readability
+     5  we-grain    film grain — stops gradient banding
+     6  we-source   golden book + three-radius halo
+    10  we-content  greeting, tagline, continue
+    20  we-portal   expanding golden light (transition)
+    25  we-curtain  dark match-cut into the learning void
+   ========================================================================== */
+
+.we {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  overflow: hidden;
+  background: #020408;
+}
+
+/* ---------------------------------------------------------------- background
+   Two copies of the reference, one for the whole scene and one clipped to
+   the forest. The forest sways laterally on a different period, and during
+   the transition it rushes faster — which is what sells "near". */
+
+.we-bg {
+  position: absolute;
+  inset: -60px;
+  background: url('/welcome-bg.png') center / cover no-repeat;
+  filter: blur(28px) brightness(0.28) saturate(0.55) contrast(0.85);
+  will-change: transform;
+}
+
+.we-trees {
+  position: absolute;
+  inset: -60px;
+  z-index: 1;
+  background: url('/welcome-bg.png') center / cover no-repeat;
+  filter: blur(16px) brightness(0.22) saturate(0.45);
+  clip-path: inset(50% 0 0 0);
+  will-change: transform;
+}
+
+/* ------------------------------------------------------------------- sky */
+
+.we-sky {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------- atmosphere */
+
+.we-haze {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background:
+    /* a faint milky band, echoing the reference's galaxy */
+    linear-gradient(118deg, transparent 28%, rgba(140, 160, 200, .022) 44%,
+                    rgba(110, 135, 175, .01) 56%, transparent 68%),
+    /* ground mist, heavier than the login page's — the forest is closer here */
+    linear-gradient(180deg, transparent 48%, rgba(5, 8, 16, .5) 76%, rgba(3, 5, 10, .88) 100%);
+}
+
+.we-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  /* A vignette centred on the greeting. Dark at the edges, slightly lifted
+     where the text sits, so the words float in a pocket of clarity. */
+  background: radial-gradient(ellipse 80% 65% at 50% 50%,
+    rgba(2, 4, 8, .2) 0%,
+    rgba(2, 4, 8, .5) 50%,
+    rgba(2, 4, 8, .78) 100%);
+}
+
+.we-grain {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  opacity: .06;
+  mix-blend-mode: soft-light;
+  background-image: url("data:image/svg+xml;utf8,\
+<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'>\
+<filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/></filter>\
+<rect width='140' height='140' filter='url(%23n)' opacity='.55'/></svg>");
+}
+
+/* ----------------------------------------------------------- golden source */
+
+.we-source {
+  position: absolute;
+  top: 22vh;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.we-halo {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+/* Three falloffs at different radii — fast near the source, slow far from
+   it. A single gradient reads as a disc; stacked ones read as light. */
+.we-halo-far {
+  width: 110vmin;
+  height: 110vmin;
+  background: radial-gradient(circle,
+    rgba(224, 185, 120, .026) 0%,
+    rgba(218, 180, 116, .015) 14%,
+    rgba(210, 172, 110, .007) 30%,
+    rgba(200, 162, 104, .002) 50%,
+    transparent 100%);
+}
+
+.we-halo-mid {
+  width: 48vmin;
+  height: 48vmin;
+  animation: we-reach 14s ease-in-out infinite;
+  background: radial-gradient(circle,
+    rgba(240, 206, 148, .052) 0%,
+    rgba(234, 198, 140, .03) 12%,
+    rgba(228, 190, 130, .015) 26%,
+    rgba(220, 182, 118, .005) 46%,
+    transparent 100%);
+}
+
+.we-halo-near {
+  width: 16vmin;
+  height: 16vmin;
+  background: radial-gradient(circle,
+    rgba(255, 243, 214, .24) 0%,
+    rgba(252, 232, 190, .12) 10%,
+    rgba(246, 218, 165, .05) 22%,
+    rgba(238, 204, 148, .015) 42%,
+    transparent 100%);
+}
+
+.we-book-wrap {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.we-book-breathe {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.we-book-glyph {
+  position: relative;
+  width: 34px;
+  height: 26px;
+  filter: drop-shadow(0 0 12px rgba(255, 224, 165, .48))
+          drop-shadow(0 0 30px rgba(224, 185, 120, .26));
+}
+
+/* -------------------------------------------------------------- content */
+
+.we-content {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  text-align: center;
+  padding: 2rem;
+}
+
+.we-greeting {
+  margin: 0;
+  font-family: var(--read);
+  font-weight: 300;
+  font-size: clamp(30px, 4.2vw, 54px);
+  line-height: 1.08;
+  letter-spacing: -.02em;
+  color: rgba(232, 230, 223, .9);
+  /* A whisper of the golden source behind the text. Not glow — atmosphere. */
+  text-shadow: 0 0 50px rgba(224, 185, 120, .08);
+}
+
+.we-tagline {
+  margin: 1rem 0 0;
+  font-family: var(--read);
+  font-weight: 300;
+  font-style: italic;
+  font-size: clamp(15px, 1.6vw, 19px);
+  line-height: 1.55;
+  color: rgba(232, 230, 223, .4);
+  letter-spacing: .01em;
+}
+
+.we-continue {
+  margin-top: 3.5rem;
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  font-family: var(--read);
+  font-size: 15px;
+  font-weight: 400;
+  color: rgba(232, 230, 223, .32);
+  padding: .55rem 1.4rem;
+  border-radius: 999px;
+  border: 1px solid rgba(232, 230, 223, .06);
+  background: transparent;
+  cursor: pointer;
+  transition: color 300ms var(--ease),
+              border-color 300ms var(--ease),
+              box-shadow 300ms var(--ease);
+  will-change: transform;
+}
+
+.we-continue:hover {
+  color: rgba(224, 185, 120, .78);
+  border-color: rgba(224, 185, 120, .2);
+  box-shadow: 0 0 22px -5px rgba(224, 185, 120, .14);
+}
+
+.we-continue:focus-visible {
+  outline: 2px solid rgba(224, 185, 120, .5);
+  outline-offset: 3px;
+}
+
+.we-arrow {
+  display: inline-block;
+  transition: transform 300ms var(--ease);
+}
+.we-continue:hover .we-arrow {
+  transform: translateX(3px);
+}
+
+/* --------------------------------------------------------------- portal
+   The expanding golden light. Positioned over the book, scales from a
+   point to flood the viewport. The radial gradient shifts from golden at
+   the rim to warm white at the centre as it grows — the camera-into-light
+   effect is built into the gradient, not animated separately. */
+
+.we-portal {
+  position: absolute;
+  top: 22vh;
+  left: 50%;
+  translate: -50% -50%;
+  width: 28vmin;
+  height: 28vmin;
+  border-radius: 50%;
+  z-index: 20;
+  pointer-events: none;
+  background: radial-gradient(circle,
+    rgba(255, 250, 235, .94) 0%,
+    rgba(244, 216, 162, .78) 16%,
+    rgba(230, 195, 135, .48) 34%,
+    rgba(205, 165, 105, .2) 55%,
+    rgba(170, 135, 85, .06) 75%,
+    transparent 100%);
+}
+
+/* The curtain. Matches the cosmos void (#010208) so the two worlds meet
+   without a seam. The golden light fills the screen, this darkens over it,
+   and the learning page opens on the other side of the darkness. */
+.we-curtain {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+  background: #010208;
+}
+
+/* -------------------------------------------------------------- keyframes */
+
+@keyframes we-reach {
+  0%, 100% { opacity: .78; scale: 1; }
+  50%      { opacity: 1;   scale: 1.05; }
+}
+
+/* ---------------------------------------------------------------- narrow */
+
+@media (max-width: 820px) {
+  .we-source  { top: 16vh; }
+  .we-portal  { top: 16vh; }
+  .we-greeting { font-size: 28px; }
+  .we-tagline  { font-size: 15px; }
+  .we-continue { margin-top: 2.5rem; }
+}
+
+/* --------------------------------------------------------- reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  .we-halo-mid { animation: none; }
+}

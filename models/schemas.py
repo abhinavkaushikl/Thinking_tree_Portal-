@@ -10,7 +10,7 @@ from enum import Enum
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 
 
 class ExpertiseLevel(str, Enum):
@@ -219,3 +219,125 @@ class SessionSummaryResponse(BaseModel):
     #  when there is very little to recap.
     term_count: int = 0
     summary: str = ""
+
+
+# ---------------------------------------------------------------- selector
+
+
+class ExplainSelectionRequest(BaseModel):
+    """A passage the reader highlighted and asked to have explained."""
+
+    selected_text: str = Field(
+        min_length=1,
+        description="The exact text the reader selected. The thing to explain.",
+    )
+    context: str | None = Field(
+        default=None,
+        description=(
+            "Surrounding prose. Optional but strongly recommended: it is what "
+            "lets the model resolve 'this' and 'it' inside the selection. It is "
+            "never the subject of the explanation."
+        ),
+    )
+    document_id: str | None = Field(
+        default=None, description="Which lesson the selection came from."
+    )
+    paragraph_id: str | None = Field(
+        default=None, description="Which block within it, when the client knows."
+    )
+
+
+class ExplanationPayload(BaseModel):
+    """The taught version of a passage, in the four movements the panel lays out."""
+
+    title: str
+    core_idea: str
+    story: str
+    connection: str
+    takeaway: str
+
+
+class ExplainSelectionResponse(BaseModel):
+    """Always answers the same shape, success or failure.
+
+    `success` is explicit rather than implied by the status code so the client
+    has one branch to write, and `error` is a sentence for a reader rather than
+    a provider's message — the detail stays in the server log.
+    """
+
+    success: bool
+    explanation: ExplanationPayload | None = None
+    error: str | None = None
+    # Echoed back so the panel can title itself with what it is explaining
+    # without having to hold the selection across an async round trip.
+    selected_text: str | None = None
+
+
+class TranscribeResponse(BaseModel):
+    """What was heard.
+
+    `success` is explicit rather than implied by the status code, matching the
+    selection endpoint, so the client has one branch to write.
+    """
+
+    success: bool
+    text: str | None = None
+    error: str | None = None
+
+# ------------------------------------------------------------------- auth
+
+
+class RegisterRequest(BaseModel):
+    """Server-side validation. The client validates too, for the feel of it,
+    but nothing here trusts that — this is the only validation that counts."""
+
+    model_config = {"extra": "forbid"}
+
+    email: EmailStr = Field(description="Normalised to lowercase before storage.")
+    password: str = Field(min_length=1, max_length=1024)
+    name: str | None = Field(default=None, max_length=200)
+
+
+class LoginRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    # NOT EmailStr. Login must accept whatever the user typed and fail the same
+    # way for a malformed address as for a wrong password — rejecting the shape
+    # early would tell an attacker their guess was not even a real address.
+    email: str = Field(min_length=1, max_length=320)
+    password: str = Field(min_length=1, max_length=1024)
+
+
+class PublicUser(BaseModel):
+    """What the client is allowed to see.
+
+    There is deliberately no field on this model capable of carrying a password
+    hash or a session token. Leaking one would require adding a field, not
+    forgetting to remove one.
+    """
+
+    id: str
+    email: str
+    name: str | None = None
+    emailVerified: bool = False
+
+
+class AuthResponse(BaseModel):
+    user: PublicUser
+
+
+class MeResponse(BaseModel):
+    """`user` is null rather than a 401 when signed out.
+
+    The client asks this on every page load to decide what to render. A 401
+    there is not an error condition — it is the expected answer for a visitor,
+    and modelling it as a failure means every caller has to catch an exception
+    for the normal case.
+    """
+
+    user: PublicUser | None = None
+
+
+class SimpleMessage(BaseModel):
+    ok: bool = True
+    message: str | None = None

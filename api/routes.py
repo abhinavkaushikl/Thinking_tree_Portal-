@@ -20,7 +20,7 @@ Each call:
 5. Returns response
 """
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
 from agents.graph import AgentOrchestrator
 from services.generation_service import GenerationService
@@ -30,6 +30,8 @@ from api.dependencies import (
     get_generation_service,
     get_orchestrator,
     get_session_service,
+    get_explanation_service,
+    get_transcription_service,
 )
 from models.schemas import (
     ExplainTermResponse,
@@ -48,9 +50,25 @@ from models.schemas import (
     HealthResponse,
     SessionResponse,
     TopicRequest,
+    ExplainSelectionRequest,
+    ExplainSelectionResponse,
+    ExplanationPayload,
+    TranscribeResponse,
 )
 from services.cache_service import CacheService
+from services.explanation import (
+    ExplanationError,
+    ExplanationService,
+    SelectionTooLongError,
+    SelectionTooShortError,
+)
 from services.session_service import SessionService
+from services.transcription_service import (
+    AudioTooLargeError,
+    EmptyAudioError,
+    TranscriptionError,
+    TranscriptionService,
+)
 from utils.config_loader import load_config
 from utils.logger import get_logger
 
@@ -615,3 +633,108 @@ async def questionnaire(
     return QuestionnaireResponse(
         topic=topic, level=level, focus=focus, questions=questions
     )
+
+
+# ---------------------------------------------------------------- selector
+
+
+@router.post(
+    "/explain-selection",
+    response_model=ExplainSelectionResponse,
+    summary="Explain a highlighted passage as a story",
+)
+async def explain_selection(
+    request: ExplainSelectionRequest,
+    explanation_svc: ExplanationService = Depends(get_explanation_service),
+):
+    """Turn a passage the reader highlighted into an intuitive explanation.
+
+    Not a summary. The service re-teaches the underlying idea through an
+    everyday analogy and then maps that analogy back onto the concept — see
+    services/explanation.
+
+    Sessionless on purpose. A reader can select any text in front of them, and
+    requiring a session id here would tie an explanation to a course that the
+    passage may not have come from. `document_id` and `paragraph_id` are
+    accepted and logged but not required, so the same endpoint keeps working
+    when retrieval or history is added behind it.
+
+    The route does three things and no more: validate, delegate, translate the
+    outcome. There is no prompting here.
+    """
+    try:
+        result = await explanation_svc.explain(
+            selected_text=request.selected_text,
+            context=request.context,
+        )
+    except SelectionTooShortError:
+        # 422 rather than 400: the body parsed, the value is unusable.
+        raise HTTPException(status_code=422, detail="No text was selected.")
+    except SelectionTooLongError as e:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"That selection is too long to explain in one go "
+                f"({e.length} characters; the limit is {e.limit}). "
+                "Try selecting a smaller passage."
+            ),
+        )
+    except ExplanationError:
+        # Already logged with its cause inside the service. The reader gets a
+        # sentence they can act on, and a 200 with success=false so the panel
+        # renders a retry rather than a network error.
+        return ExplainSelectionResponse(
+            success=False,
+            error="Unable to generate explanation",
+            selected_text=request.selected_text,
+        )
+
+    return ExplainSelectionResponse(
+        success=True,
+        explanation=ExplanationPayload(**result.model_dump()),
+        selected_text=request.selected_text,
+    )
+
+
+@router.post(
+    "/transcribe",
+    response_model=TranscribeResponse,
+    summary="Speech to text — the spoken topic on the landing page",
+)
+async def transcribe_audio(
+    audio: UploadFile = File(..., description="A recorded clip. webm, m4a, wav, mp3."),
+    transcription_svc: TranscriptionService | None = Depends(get_transcription_service),
+):
+    """Turn a recorded clip into text.
+
+    Nothing more. It does not start a session, does not interpret the phrase as
+    a topic and does not call a model beyond Whisper — the client decides what
+    to do with the words. That keeps voice input usable anywhere later without
+    this endpoint growing an opinion.
+
+    Runs locally, so there is no key and no cost. If the weights failed to load
+    at startup the dependency is None and this reports itself unavailable
+    rather than 500-ing, because the rest of the API is unaffected.
+    """
+    if transcription_svc is None:
+        return TranscribeResponse(
+            success=False, error="Voice input is not available on this server."
+        )
+
+    data = await audio.read()
+
+    try:
+        text = await transcription_svc.transcribe(data)
+    except EmptyAudioError:
+        # Not a failure worth a red error — the reader pressed and released, or
+        # said nothing. The client shows a hint and stays put.
+        return TranscribeResponse(success=False, error="I didn\'t catch that. Try again.")
+    except AudioTooLargeError as e:
+        raise HTTPException(
+            status_code=413,
+            detail=f"That recording is too long ({e.size // 1000}KB; the limit is {e.limit // 1000}KB).",
+        )
+    except TranscriptionError:
+        return TranscribeResponse(success=False, error="Could not understand the audio")
+
+    return TranscribeResponse(success=True, text=text)

@@ -1,0 +1,380 @@
+/* ---------------------------------------------------------------
+   Selector — a quiet layer over the reading page.
+
+   Nothing here introduces a second design system. The button is the tree
+   toggle's pill with a different glyph; the toolbar is the same stock, the
+   same hairline and the same blur, shaped into a row. The reading surface
+   itself is untouched — no borders, no spacing changes, no type changes.
+   --------------------------------------------------------------- */
+
+/* --- the floating rail --------------------------------------------------
+
+   The reading page already had one floating control fixed to the left edge.
+   Rather than adding a second free-floating thing at a second position, both
+   now sit in one rail, Selector above Tree. */
+
+.reader-rail {
+  position: fixed;
+  left: 1.75rem;
+  top: 50%;
+  translate: 0 -50%;
+  /* Level with the term panel: over the reader (40), under the cursor (90). */
+  z-index: 45;
+
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+/* Shared pill. .tree-toggle inherits this too, so the two cannot drift. */
+.rail-pill {
+  all: unset;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.85rem;
+  box-sizing: border-box;
+  /* A real target for a small label. */
+  min-height: 2.25rem;
+
+  font-family: var(--system, ui-sans-serif, sans-serif);
+  font-size: 0.82rem;
+  letter-spacing: 0.005em;
+  color: var(--star-dim, #9dacc7);
+
+  background: color-mix(in srgb, var(--deep, #060a17) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--star, #d5e0f2) 12%, transparent);
+  border-radius: 999px;
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+
+  transition:
+    color 140ms var(--term-ease),
+    border-color 140ms var(--term-ease),
+    background-color 140ms var(--term-ease),
+    box-shadow 140ms var(--term-ease);
+}
+
+.rail-pill:hover,
+.rail-pill:focus-visible {
+  color: var(--teal, #6fe3d6);
+  border-color: color-mix(in srgb, var(--teal, #6fe3d6) 55%, transparent);
+  /* The "slight elevation" on hover, done with light rather than a shadow —
+     the rest of this interface lifts things by glow, not by drop shadow. */
+  box-shadow: 0 4px 24px -8px color-mix(in srgb, var(--teal, #6fe3d6) 60%, transparent);
+}
+.rail-pill:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--teal, #6fe3d6) 50%, transparent);
+  outline-offset: 3px;
+}
+
+.rail-glyph {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.selector-slot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+/* Active: the accent AND a filled pill AND a different glyph. Three signals,
+   only one of which is colour. */
+.selector-toggle[data-on="true"] {
+  color: var(--teal, #6fe3d6);
+  border-color: color-mix(in srgb, var(--teal, #6fe3d6) 70%, transparent);
+  background: color-mix(in srgb, var(--teal, #6fe3d6) 12%, var(--deep, #060a17));
+}
+
+/* The hint sits beside the rail, on bare reading paper — and the paper flips
+   between cream and near-black with the reading mode, which the rail cannot
+   see from outside .reader. Rather than guess the stock, it carries its own:
+   the same surface as the toolbar, so it reads at 7.3:1 or better on either
+   and needs no per-mode tuning. */
+.selector-hint {
+  margin: 0;
+  white-space: nowrap;
+  padding: 0.35rem 0.7rem;
+  font-family: var(--read, Georgia, serif);
+  font-size: 0.8rem;
+  font-style: italic;
+  color: var(--star-dim, #9dacc7);
+  background: color-mix(in srgb, var(--deep, #060a17) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--star, #d5e0f2) 12%, transparent);
+  border-radius: 999px;
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+
+/* --- the reading surface in selector mode -------------------------------
+
+   The only two things that change about the page itself: the pointer says the
+   text is selectable, and the selection tint comes up slightly. No layout,
+   no spacing, no type. */
+
+.reader[data-selector="on"] .reader-article {
+  cursor: text;
+}
+
+/* The prose is still prose — the terms inside it stay clickable, so their own
+   pointer wins over the column's. */
+.reader[data-selector="on"] .reader-article .term {
+  cursor: pointer;
+}
+
+/* The reading surface gets its own selection colour in both modes. The global
+   rule in base.css is the cosmic teal, which on cream reads as a marker pen.
+   Text colour is pinned so a tinted line never loses contrast. */
+.reader ::selection {
+  background: var(--select);
+  color: var(--text);
+}
+.reader[data-selector="on"] ::selection {
+  background: var(--select-live);
+  color: var(--text);
+}
+
+/* --- the toolbar --------------------------------------------------------
+
+   Dark, like every other floating control on this page, rather than paper like
+   the content underneath. That is the point: it reads as a tool laid over the
+   page instead of as part of what is being read, and it needs no per-mode
+   tuning because it never sits on the paper's terms. */
+
+.sel-toolbar {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.25rem;
+  max-width: min(92vw, 24rem);
+  flex-wrap: wrap;
+
+  background: color-mix(in srgb, var(--deep, #060a17) 94%, transparent);
+  border: 1px solid color-mix(in srgb, var(--star, #d5e0f2) 14%, transparent);
+  border-radius: 999px;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 28px -12px rgba(0, 0, 0, 0.7);
+}
+
+/* Wrapped rows need square-ish corners; a pill with two rows looks like a
+   mistake. Only applied once the row has actually wrapped. */
+@media (max-width: 520px) {
+  .sel-toolbar {
+    border-radius: 14px;
+    max-width: min(94vw, 18rem);
+  }
+}
+
+.sel-action {
+  all: unset;
+  cursor: pointer;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* Comfortably clickable without making the bar heavy. */
+  min-height: 2rem;
+  padding: 0 0.8rem;
+  border-radius: 999px;
+
+  font-family: var(--system, ui-sans-serif, sans-serif);
+  font-size: 0.82rem;
+  letter-spacing: 0.005em;
+  color: var(--star-dim, #9dacc7);
+
+  transition:
+    color 140ms var(--term-ease),
+    background-color 140ms var(--term-ease);
+}
+
+.sel-action:hover,
+.sel-action:focus-visible {
+  color: var(--star, #d5e0f2);
+  background: color-mix(in srgb, var(--star, #d5e0f2) 10%, transparent);
+}
+.sel-action:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--teal, #6fe3d6) 55%, transparent);
+  outline-offset: -1px;
+}
+
+/* The acknowledgement, until the real handler exists to give a better one. */
+.sel-action[data-pressed="true"] {
+  color: var(--teal, #6fe3d6);
+  background: color-mix(in srgb, var(--teal, #6fe3d6) 16%, transparent);
+}
+
+.sel-action[data-id="more"] {
+  padding: 0 0.6rem;
+  letter-spacing: 0.08em;
+  color: var(--star-faint, #7a89a6);
+}
+
+/* --- the toast ----------------------------------------------------------
+
+   Deliberately not the error notice: that one is rose, role="alert", and
+   means something went wrong. This is a receipt. */
+
+.sel-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 2rem;
+  translate: -50% 0;
+  z-index: 70;
+  margin: 0;
+  max-width: min(90vw, 30rem);
+  padding: 0.6rem 1rem;
+  cursor: pointer;
+
+  font-family: var(--system, ui-sans-serif, sans-serif);
+  font-size: 0.82rem;
+  color: var(--star, #d5e0f2);
+
+  background: color-mix(in srgb, var(--deep, #060a17) 94%, transparent);
+  border: 1px solid color-mix(in srgb, var(--star, #d5e0f2) 14%, transparent);
+  border-radius: 999px;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 28px -12px rgba(0, 0, 0, 0.7);
+}
+
+/* --- narrow -------------------------------------------------------------
+
+   The rail drops to the bottom corner below the panel's breakpoint, where a
+   control centred on the left edge sits under a thumb. */
+
+@media (max-width: 1100px) {
+  .reader-rail {
+    top: auto;
+    bottom: 1.25rem;
+    translate: none;
+    flex-direction: row;
+    align-items: center;
+  }
+  .rail-label { display: none; }
+  /* No room beside a corner rail, and the pressed state already says it. */
+  .selector-hint { display: none; }
+}
+
+/* --- the explanation, in the side panel ---------------------------------
+
+   Inherits .term-panel wholesale: same paper, same position, same shadow, same
+   dismissal. Only the contents differ, and they stay in the reading voice —
+   this is a teacher answering, not a system reporting. */
+
+.xp-panel .tp-head {
+  align-items: flex-start;
+}
+
+.xp-kicker {
+  margin: 0 0 0.15rem;
+  font-family: var(--read, Georgia, serif);
+  font-size: 0.78rem;
+  font-style: italic;
+  color: var(--tp-text-faint);
+}
+
+/* The selection, quoted back. Clamped rather than scrolled: this is a label
+   confirming the subject, and a long passage would push the answer off the
+   panel entirely. */
+.xp-quote {
+  margin: 0;
+  font-family: var(--read, Georgia, serif);
+  font-size: 0.92rem;
+  line-height: 1.45;
+  color: var(--tp-text);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.xp-quote::before { content: "\201C"; }
+.xp-quote::after  { content: "\201D"; }
+
+.xp-title {
+  margin: 0 0 1.1rem;
+  font-family: var(--read, Georgia, serif);
+  font-size: 1.22rem;
+  font-weight: 400;
+  line-height: 1.25;
+  letter-spacing: -0.008em;
+  color: var(--tp-text);
+  text-wrap: balance;
+}
+
+.xp-section { margin-bottom: 1.25rem; }
+.xp-section:last-child { margin-bottom: 0; }
+
+.xp-section h4 {
+  margin: 0 0 0.35rem;
+  font-family: var(--read, Georgia, serif);
+  font-size: 0.8rem;
+  font-weight: 500;
+  font-style: italic;
+  letter-spacing: 0.01em;
+  color: var(--tp-text-faint);
+}
+
+.xp-section p {
+  margin: 0 0 0.6rem;
+  color: var(--tp-text);
+}
+.xp-section p:last-child { margin-bottom: 0; }
+
+/* The line to remember, given the weight of a pull quote rather than a box. */
+.xp-takeaway {
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--tp-hairline);
+}
+.xp-takeaway p {
+  font-size: 1rem;
+  line-height: 1.55;
+  color: var(--tp-text);
+}
+
+/* --- "Understanding…" ---------------------------------------------------
+
+   Three dots that fill in turn. Slow on purpose: a fast pulse reads as a
+   progress bar that has stalled, a slow one reads as thinking. */
+
+.xp-waiting {
+  display: flex;
+  align-items: baseline;
+  gap: 0.1rem;
+  font-family: var(--read, Georgia, serif);
+  font-size: 1rem;
+  font-style: italic;
+  color: var(--tp-text-soft);
+}
+
+.xp-dots { display: inline-flex; gap: 0.15rem; }
+.xp-dots i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.25;
+  animation: xp-think 1.5s ease-in-out infinite;
+}
+.xp-dots i:nth-child(2) { animation-delay: 0.2s; }
+.xp-dots i:nth-child(3) { animation-delay: 0.4s; }
+
+@keyframes xp-think {
+  0%, 60%, 100% { opacity: 0.25; }
+  30%           { opacity: 0.9; }
+}
+
+/* A reader who asked for less motion gets the word and no movement — the
+   panel already says it is busy through aria-busy. */
+@media (prefers-reduced-motion: reduce) {
+  .xp-dots i { animation: none; opacity: 0.55; }
+}

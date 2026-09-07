@@ -25,7 +25,7 @@ export function TreeModeToggle({ open, count, onToggle }: Props) {
   return (
     <motion.button
       type="button"
-      className="tree-toggle"
+      className="rail-pill tree-toggle"
       data-open={open ? "true" : undefined}
       onClick={onToggle}
       aria-pressed={open}
@@ -38,13 +38,13 @@ export function TreeModeToggle({ open, count, onToggle }: Props) {
     >
       {/* Three nodes and two links — the shape of the thing it opens, drawn
           rather than labelled with an icon font. */}
-      <svg viewBox="0 0 24 24" aria-hidden="true" className="tree-toggle-glyph">
+      <svg viewBox="0 0 24 24" aria-hidden="true" className="rail-glyph tree-toggle-glyph">
         <path d="M7 12 L15 6 M7 12 L15 18" />
         <circle cx="7" cy="12" r="3" />
         <circle cx="16" cy="6" r="2.2" />
         <circle cx="16" cy="18" r="2.2" />
       </svg>
-      <span className="tree-toggle-label">Tree</span>
+      <span className="rail-label tree-toggle-label">Tree</span>
       <span className="tree-toggle-count">{count}</span>
     </motion.button>
   );

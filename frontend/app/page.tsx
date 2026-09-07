@@ -13,8 +13,9 @@
  */
 
 import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "framer-motion";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Clarify } from "@/components/Clarify";
 import { Cursor } from "@/components/Cursor";
@@ -23,10 +24,19 @@ import { Hero } from "@/components/Hero";
 import { Journey } from "@/components/tree/Journey";
 import { KnowledgeTree } from "@/components/tree/KnowledgeTree";
 import { Reader } from "@/components/reader/Reader";
+import { Selector } from "@/components/selector/Selector";
+import { useAuth } from "@/components/auth/AuthProvider";
+import { WelcomeExperience } from "@/components/welcome/WelcomeExperience";
+import {
+  ExplanationPanel,
+  type ExplanationPanelState,
+} from "@/components/selector/ExplanationPanel";
+import type { SelectionActionPayload } from "@/components/selector/actions";
 import { TermPanel, type TermPanelState } from "@/components/terms/TermPanel";
 import { TermTreeMode } from "@/components/terms/TermTreeMode";
 import { TreeModeToggle } from "@/components/terms/TreeModeToggle";
 import {
+  explainSelection,
   explainTerm,
   fetchTermTree,
   fetchTerms,
@@ -82,6 +92,39 @@ function useNarrow(breakpoint = 760) {
 
 export default function Page() {
   const s = useJourney();
+  const router = useRouter();
+
+  /**
+   * The gate.
+   *
+   * `isLoading` is true until the provider's /me resolves against the server,
+   * so nothing renders until the session has actually been checked. Rendering
+   * the reader first and redirecting after would flash the whole application
+   * at a visitor.
+   *
+   * This is a client-side convenience, not the security boundary. It decides
+   * what to draw; the backend decides what is allowed, independently, via
+   * api/guards.require_user. A client guard can always be bypassed by the
+   * client — that is why it is not the only one.
+   */
+  const { isAuthenticated, isLoading, user, signOut } = useAuth();
+  const [showWelcome, setShowWelcome] = useState(false);
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated) router.replace("/login");
+  }, [isLoading, isAuthenticated, router]);
+
+  /* Show the welcome experience exactly once per sign-in. The login form
+     sets a sessionStorage flag; this clears it and opens the portal. A
+     page refresh, a new tab, or a returning session skips straight in. */
+  useEffect(() => {
+    if (!isLoading && isAuthenticated) {
+      const fresh = sessionStorage.getItem("tt-fresh-login");
+      if (fresh) {
+        sessionStorage.removeItem("tt-fresh-login");
+        setShowWelcome(true);
+      }
+    }
+  }, [isLoading, isAuthenticated]);
 
   /* ------------------------------------------------- terminology */
 
@@ -97,6 +140,74 @@ export default function Page() {
    * reader has already read, one round trip per balloon on every render.
    */
   const [seen, setSeen] = useState<Record<string, string>>({});
+
+  /* ------------------------------------------------- selector */
+
+  /**
+   * Selector mode is deliberately NOT persisted.
+   *
+   * readerMode and fontScale are preferences — how you like to read. This is a
+   * mode you are in for a minute, and restoring it a week later would put the
+   * reader in a state they did not ask for and cannot see the reason for.
+   */
+  const [selectorOn, setSelectorOn] = useState(false);
+  const articleRef = useRef<HTMLElement | null>(null);
+  const [explain, setExplain] = useState<ExplanationPanelState | null>(null);
+  /** The payload the panel is showing, so Try again can re-send exactly it. */
+  const lastExplained = useRef<SelectionActionPayload | null>(null);
+  /** Cancels an in-flight explanation when a newer one is asked for. */
+  const explainAbort = useRef<AbortController | null>(null);
+
+  /**
+   * Explain a selection.
+   *
+   * Opens the panel first, in its waiting state, then fills it. Doing it the
+   * other way — waiting for the answer and then opening — leaves the reader
+   * with a pressed button and nothing happening for a second or two, which
+   * reads as a broken click.
+   */
+  const askForExplanation = useCallback(async (payload: SelectionActionPayload) => {
+    lastExplained.current = payload;
+    explainAbort.current?.abort();
+    const controller = new AbortController();
+    explainAbort.current = controller;
+
+    // The terminology panel and this one share the side panel's position, so
+    // only one may be open. Explaining a passage supersedes a term.
+    setPanel(null);
+    setExplain({
+      selectedText: payload.selectedText,
+      loading: true,
+      error: null,
+      data: null,
+    });
+
+    try {
+      const res = await explainSelection(
+        payload.selectedText,
+        payload.context,
+        payload.documentId,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      setExplain({
+        selectedText: payload.selectedText,
+        loading: false,
+        // A structured failure still arrives as 200 with success=false, so the
+        // panel shows a retry rather than the page showing a network error.
+        error: res.success ? null : res.error ?? "Unable to generate explanation",
+        data: res.success ? res.explanation : null,
+      });
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      setExplain({
+        selectedText: payload.selectedText,
+        loading: false,
+        error: e instanceof Error ? e.message : "Unable to generate explanation",
+        data: null,
+      });
+    }
+  }, []);
 
   /**
    * Refresh the map after every panel change, and when it opens.
@@ -144,6 +255,22 @@ export default function Page() {
     setPanel(null);
   }, [s.lesson?.nodeId]);
 
+  // The Selector belongs to the page being read, so it does not follow the
+  // reader out to the tree and back onto something else.
+  useEffect(() => {
+    if (s.phase !== "reading") {
+      setSelectorOn(false);
+      setExplain(null);
+      explainAbort.current?.abort();
+    }
+  }, [s.phase]);
+
+  // An explanation is about a passage on one page; it does not outlive it.
+  useEffect(() => {
+    setExplain(null);
+    explainAbort.current?.abort();
+  }, [s.lesson?.nodeId]);
+
   /**
    * Open a term — at page level, or one level deeper inside a panel.
    *
@@ -168,6 +295,9 @@ export default function Page() {
       origin: "page" | "panel" | "jump" | "crumb" = "page",
     ) => {
       if (!s.sessionId) return;
+      // Both panels occupy the same place, so asking about a term puts the
+      // explanation away rather than stacking on top of it.
+      setExplain(null);
 
       const step = (id: string | null): TrailStep => ({
         term_id: id ?? "",
@@ -276,6 +406,23 @@ export default function Page() {
   /* Transform and layout animation is disabled outright for a reader who asked
      for less motion. Doing it at the root rather than per-component means a new
      screen inherits the behaviour instead of having to remember it. */
+  // Nothing renders until the session has been checked — see above.
+  if (isLoading || !isAuthenticated) return null;
+
+  // The welcome experience owns the screen until the user enters. The main
+  // app mounts fresh after it, so the cosmos entrance plays on the other
+  // side of the portal transition rather than under it.
+  if (showWelcome) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <WelcomeExperience
+          userName={user?.name || user?.email?.split("@")[0] || "Explorer"}
+          onComplete={() => setShowWelcome(false)}
+        />
+      </MotionConfig>
+    );
+  }
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="app" data-phase={s.phase}>
@@ -327,11 +474,23 @@ export default function Page() {
               <span className="glyph" aria-hidden="true" />
               <span className="wordmark">Think Tree</span>
             </div>
-            {s.phase !== "discover" && (
-              <button className="chrome-action" type="button" onClick={s.restart}>
-                Start over
+            <div className="chrome-actions">
+              {s.phase !== "discover" && (
+                <button className="chrome-action" type="button" onClick={s.restart}>
+                  Start over
+                </button>
+              )}
+              <button
+                className="chrome-action"
+                type="button"
+                onClick={async () => {
+                  await signOut();
+                  router.replace("/login");
+                }}
+              >
+                Sign out
               </button>
-            )}
+            </div>
           </header>
         )}
 
@@ -410,17 +569,28 @@ export default function Page() {
               terms={terms}
               activeTerm={panel?.term ?? null}
               onTerm={askAboutTerm}
+              articleRef={articleRef}
+              selecting={selectorOn}
             />
           )}
         </AnimatePresence>
 
         {s.phase === "reading" && (
           <>
-            <TreeModeToggle
-              open={treeOpen}
-              count={treeNodes.length}
-              onToggle={() => setTreeOpen((v) => !v)}
-            />
+            <div className="reader-rail">
+              <Selector
+                enabled={selectorOn}
+                onToggle={() => setSelectorOn((v) => !v)}
+                rootRef={articleRef}
+                documentId={s.lesson?.nodeId ?? null}
+                onExplain={askForExplanation}
+              />
+              <TreeModeToggle
+                open={treeOpen}
+                count={treeNodes.length}
+                onToggle={() => setTreeOpen((v) => !v)}
+              />
+            </div>
             <TermTreeMode
               open={treeOpen}
               topic={s.topic || ""}
@@ -449,6 +619,17 @@ export default function Page() {
           view={s.panelView}
           onView={s.setPanelView}
           seen={seen}
+        />
+
+        <ExplanationPanel
+          state={explain}
+          onClose={() => {
+            explainAbort.current?.abort();
+            setExplain(null);
+          }}
+          onRetry={() =>
+            lastExplained.current && askForExplanation(lastExplained.current)
+          }
         />
 
         {s.phase === "explore" && s.tree && !narrow && (

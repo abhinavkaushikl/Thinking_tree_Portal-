@@ -72,6 +72,11 @@
   --mark:       rgba(31, 111, 102, .12);
   /* The light the page arrives in. Near-white on day stock. */
   --dawn:       #fffdf4;
+  /* Selection. 0.22 leaves body text at 10.0:1 and reads as a wash rather
+     than a marker; 0.30 is the same wash brought up a step while the Selector
+     is on, which is the whole visual weight the mode carries. */
+  --select:      color-mix(in srgb, var(--accent) 22%, transparent);
+  --select-live: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 .reader[data-reader="kindle"] {
@@ -90,4 +95,7 @@
   --mark:       rgba(127, 201, 189, .14);
   /* Warm, not white — on dark stock a white bloom reads as a flashbulb. */
   --dawn:       #6d604a;
+  /* Same ratios against the dark stock: 7.3:1 and 5.9:1 for body text. */
+  --select:      color-mix(in srgb, var(--accent) 22%, transparent);
+  --select-live: color-mix(in srgb, var(--accent) 30%, transparent);
 }

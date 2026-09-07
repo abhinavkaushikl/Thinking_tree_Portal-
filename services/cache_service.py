@@ -58,6 +58,29 @@ class CacheService:
         except redis.RedisError as e:
             logger.warning("Redis SET failed for %s: %s", key[:20], e)
 
+    async def incr(self, key: str, ttl: int) -> int:
+        """Increment a counter, setting its expiry on first use.
+
+        Added for auth rate limiting. Done as one round trip in a pipeline
+        rather than INCR-then-maybe-EXPIRE: between those two commands a
+        crash — or simply losing the race with another worker — leaves a key
+        with no TTL, and a counter that never resets locks the user out
+        permanently rather than for a window.
+
+        EXPIRE with NX only sets the TTL when there is not one already, so
+        repeated calls inside a window extend nothing and the window stays
+        fixed rather than sliding forward on every attempt.
+
+        Raises rather than swallowing: the caller decides whether an
+        unavailable limiter should fail open or closed, and that is not a
+        decision the cache layer should make for it.
+        """
+        async with self._redis.pipeline(transaction=True) as pipe:
+            pipe.incr(key)
+            pipe.expire(key, ttl, nx=True)
+            count, _ = await pipe.execute()
+        return int(count)
+
     async def ping(self) -> bool:
         try:
             return await self._redis.ping()

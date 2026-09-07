@@ -9,6 +9,11 @@ import "@/styles/tree.css";
 import "@/styles/reader.css";
 import "@/styles/terms.css";
 import "@/styles/treemode.css";
+import "@/styles/selector.css";
+import "@/styles/login.css";
+import "@/styles/welcome.css";
+
+import { AuthProvider } from "@/components/auth/AuthProvider";
 
 /* Literata was drawn for long-form reading on screens — it is the reason
    the Kindle mode holds up at 19px for half an hour. Archivo is the
@@ -44,7 +49,9 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${literata.variable} ${archivo.variable}`}>
-      <body>{children}</body>
+      <body>
+        <AuthProvider>{children}</AuthProvider>
+      </body>
     </html>
   );
 }

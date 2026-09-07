@@ -315,3 +315,87 @@ export async function buildQuestionnaire(
   }
   return res.json();
 }
+
+/* ------------------------------------------------------------- selector */
+
+/** The four movements the explanation panel lays out. Mirrors ExplanationPayload. */
+export interface ExplanationPayload {
+  title: string;
+  core_idea: string;
+  story: string;
+  connection: string;
+  takeaway: string;
+}
+
+export interface ExplainSelectionResponse {
+  success: boolean;
+  explanation: ExplanationPayload | null;
+  error: string | null;
+  selected_text: string | null;
+}
+
+/**
+ * Explain a highlighted passage as a story.
+ *
+ * Sessionless: a selection is explainable on its own terms, and tying it to a
+ * course would break the moment a reader highlights something outside one.
+ *
+ * `context` is the block the selection sits in. It is what lets the model
+ * resolve a "this" or an "it" inside the selection, and the server is explicit
+ * that it must never become the subject of the explanation.
+ */
+export async function explainSelection(
+  selectedText: string,
+  context: string | null,
+  documentId: string | null,
+  signal?: AbortSignal,
+): Promise<ExplainSelectionResponse> {
+  return request<ExplainSelectionResponse>("/explain-selection", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      selected_text: selectedText,
+      context,
+      document_id: documentId,
+    }),
+    signal,
+  });
+}
+
+/* ---------------------------------------------------------------- voice */
+
+export interface TranscribeResponse {
+  success: boolean;
+  text: string | null;
+  error: string | null;
+}
+
+/**
+ * Speech to text.
+ *
+ * Runs on the server's own CPU — no key, no cost, no rate limit — so this is
+ * a plain multipart upload with no auth to arrange.
+ *
+ * Deliberately not routed through `request()`: that helper sets a JSON content
+ * type, and setting any Content-Type by hand on a FormData body drops the
+ * multipart boundary the server needs to parse it.
+ */
+export async function transcribe(audio: Blob): Promise<TranscribeResponse> {
+  const form = new FormData();
+  // The extension matters: the decoder infers the container from it, and a
+  // webm blob announced as .wav fails to decode.
+  const ext = audio.type.includes("mp4") ? "m4a" : audio.type.includes("ogg") ? "ogg" : "webm";
+  form.append("audio", audio, `speech.${ext}`);
+
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/transcribe`, { method: "POST", body: form });
+  } catch {
+    throw new ApiError("Can't reach Think Tree. Is the API running?", 0);
+  }
+  if (!res.ok) {
+    const detail = await res.json().catch(() => null);
+    throw new ApiError(detail?.detail ?? `Transcription failed (${res.status})`, res.status);
+  }
+  return res.json();
+}

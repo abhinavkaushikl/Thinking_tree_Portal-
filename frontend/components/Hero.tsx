@@ -8,7 +8,9 @@
  */
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { MicButton } from "@/components/voice/MicButton";
+import { useVoiceInput } from "@/components/voice/useVoiceInput";
 
 const EXAMPLES = [
   "How does an LLM work?",
@@ -47,6 +49,23 @@ export function Hero({
   const ready = value.trim().length > 1;
   const still = useReducedMotion();
   const variants = still ? riseStill : rise;
+
+  /**
+   * A spoken topic lands in the field rather than submitting itself.
+   *
+   * Transcription is very good but not perfect, and a proper noun heard wrong
+   * would send the reader off building a course on the wrong subject with no
+   * chance to look at it first. They read it, fix it if needed, then step
+   * through the threshold themselves.
+   */
+  const onHeard = useCallback(
+    (text: string) => {
+      onChange(text);
+      input.current?.focus();
+    },
+    [onChange],
+  );
+  const voice = useVoiceInput(onHeard);
 
   return (
     <>
@@ -91,12 +110,25 @@ export function Hero({
             maxLength={500}
             autoComplete="off"
             spellCheck={false}
-            placeholder="What do you want to understand?"
+            placeholder={
+              voice.state === "recording"
+                ? "Listening…"
+                : voice.state === "transcribing"
+                  ? "Writing that down…"
+                  : "What do you want to understand?"
+            }
             value={value}
             disabled={disabled}
             onChange={(e) => onChange(e.target.value)}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
+          />
+          <MicButton
+            state={voice.state}
+            error={voice.error}
+            supported={voice.supported}
+            onToggle={voice.toggle}
+            disabled={disabled}
           />
         </div>
 

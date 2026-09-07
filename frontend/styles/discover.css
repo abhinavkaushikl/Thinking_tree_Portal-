@@ -27,6 +27,12 @@
   transform: translateY(-1px);
 }
 
+.chrome-actions {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+}
+
 .chrome-action {
   font-family: var(--system);
   font-size: 13px;
@@ -128,6 +134,84 @@
   font-style: italic;
 }
 .portal-input:focus-visible { outline: none; }
+
+/* --- speak it instead ---------------------------------------------------
+
+   Sits at the end of the line, quiet at rest. The portal is a threshold, not
+   a composer, so this reads as an alternative way to write on the line rather
+   than as a control attached to a text box. */
+
+.portal-mic {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  /* A real target around a small glyph. */
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  color: var(--star-dim);            /* 9.04:1 */
+  /* The starfield behind this is visually noisy and in constant motion. A bare
+     glyph on it is not quiet, it is invisible — the same outline-and-wash the
+     chips use gives the mark a stable ground to sit on without shouting. */
+  background: rgba(6, 10, 22, .5);
+  border: 1px solid rgba(157, 172, 199, .4);   /* same as .chip */
+  backdrop-filter: blur(6px);
+  transition:
+    color var(--t-base) var(--ease),
+    border-color var(--t-base) var(--ease),
+    background-color var(--t-base) var(--ease);
+}
+.portal-mic:hover:not(:disabled),
+.portal-mic:focus-visible {
+  color: var(--star);
+  border-color: rgba(111, 227, 214, .45);
+}
+.portal-mic:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+.portal-mic:disabled { opacity: .45; cursor: default; }
+
+/* Live. Colour AND a filled ring AND a changed glyph — three signals. */
+.portal-mic[data-state="recording"] {
+  color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 16%, rgba(6, 10, 22, .5));
+  border-color: color-mix(in srgb, var(--teal) 60%, transparent);
+}
+.portal-mic[data-state="transcribing"] { color: var(--star-dim); }
+
+.portal-mic-glyph {
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The breathing ring, behind the glyph. */
+.portal-mic-live {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid var(--teal);
+  opacity: .5;
+  pointer-events: none;
+}
+
+.portal-mic-error {
+  position: absolute;
+  left: 0; right: 0;
+  top: 100%;
+  margin-top: 0.5rem;
+  text-align: center;
+  font-family: var(--read);
+  font-size: 14px;
+  font-style: italic;
+  color: var(--rose);                 /* 7.43:1 on --void */
+}
 
 /* The threshold itself */
 .portal-rule {

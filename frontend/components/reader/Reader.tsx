@@ -78,7 +78,15 @@ function TextRun({ text }: { text: string }) {
             // the design language already on the page.
             data-cursor="Explain"
             onPointerDown={tap}
-            onClick={() => onTerm(s.marker.term, s.marker.term_id)}
+            onClick={() => {
+              // A drag that happens to finish on a term is a selection, not a
+              // click on the word. Opening the panel there would throw away
+              // what the reader just highlighted. True with the Selector off
+              // too — an accidental drag should never open anything.
+              const sel = window.getSelection();
+              if (sel && !sel.isCollapsed) return;
+              onTerm(s.marker.term, s.marker.term_id);
+            }}
           >
             {s.match}
           </button>
@@ -224,6 +232,8 @@ export function Reader({
   terms,
   activeTerm,
   onTerm,
+  articleRef,
+  selecting,
 }: {
   title: string;
   blocks: ReadingBlock[];
@@ -238,6 +248,10 @@ export function Reader({
   terms?: TermMarker[];
   activeTerm?: string | null;
   onTerm?: (term: string, termId: string | null) => void;
+  /** Receives the reading column, so the Selector can scope selections to it. */
+  articleRef?: React.Ref<HTMLElement>;
+  /** Puts the reading surface into selector mode — pointer and selection tint. */
+  selecting?: boolean;
 }) {
   // Rebuilt only when the term list changes, not on every scroll tick.
   const termCtx = useMemo(
@@ -293,6 +307,7 @@ export function Reader({
     <motion.div
       className="reader"
       data-reader={mode}
+      data-selector={selecting ? "on" : undefined}
       style={{ ["--font-scale" as string]: fontScale }}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
@@ -345,6 +360,7 @@ export function Reader({
       </div>
 
       <motion.article
+        ref={articleRef}
         className="reader-article"
         variants={PAGE}
         initial={still ? false : "dark"}

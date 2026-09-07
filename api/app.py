@@ -28,6 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from api.dependencies import init_services, shutdown_services
+from api.auth_routes import router as auth_router
 from api.routes import router
 from utils.config_loader import load_config
 from utils.logger import get_logger
@@ -77,5 +78,9 @@ def create_app() -> FastAPI:
         )
 
     app.include_router(router)
+    # Auth sits at /api/auth, outside the versioned /api/v1 surface: sign-in is
+    # not part of the course API's contract and should not move when that
+    # version does.
+    app.include_router(auth_router)
 
     return app

@@ -25,8 +25,11 @@ import re
 import os
 
 from dotenv import load_dotenv
+from typing import Any, Callable
+
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_groq import ChatGroq
+from pydantic import BaseModel, ValidationError
 
 from services.cache_service import CacheService
 from utils.config_loader import load_config
@@ -135,6 +138,133 @@ class LLMService:
             logger.warning("Cache write failed (response still returned): %s", e)
 
         return result
+
+    async def invoke_structured(
+        self,
+        build_chain: Callable[[Any], Any],
+        payload: dict,
+        schema: type[BaseModel],
+        *,
+        cache_key: str | None = None,
+    ) -> BaseModel:
+        """Run a LangChain chain that must answer in a fixed shape.
+
+        Exists so a caller wanting structured output does not have to choose
+        between LangChain's chain composition and this service's resilience.
+        A naked ChatGroq call would skip the semaphore, the retry and the model
+        fallback chain — which means the newest endpoint would be the first to
+        fall over under exactly the rate limit everything else survives.
+
+        `build_chain` receives one client and returns the runnable to execute,
+        so the caller keeps ownership of its own prompt and schema and this
+        keeps ownership of which model runs it and how failures are handled.
+
+        Cached as JSON rather than as a model instance: the cache is Redis, the
+        value has to be a string either way, and validating on read means a
+        schema change invalidates stale entries instead of silently loading
+        them into the wrong shape.
+        """
+        if cache_key:
+            try:
+                cached = await self._cache.get(cache_key)
+                if cached is not None:
+                    logger.info("Cache HIT (structured) for key %s", cache_key[:20])
+                    return schema.model_validate_json(cached)
+            except ValidationError as e:
+                # Written under an older schema. Falling through regenerates it.
+                logger.info("Cached structured value no longer valid, regenerating: %s", e)
+            except Exception as e:
+                logger.warning("Cache read failed (proceeding without cache): %s", e)
+
+        async with self._semaphore:
+            result = await self._structured_with_fallback(build_chain, payload)
+
+        if cache_key:
+            try:
+                await self._cache.set(
+                    cache_key, result.model_dump_json(), ttl=self._cache_ttl
+                )
+            except Exception as e:
+                logger.warning("Cache write failed (response still returned): %s", e)
+
+        return result
+
+    async def _structured_with_fallback(
+        self, build_chain: Callable[[Any], Any], payload: dict
+    ) -> BaseModel:
+        """The model chain, for structured calls.
+
+        Mirrors _invoke_with_fallback deliberately, including the reasons: retry
+        before moving on, and never move on for a failure every model shares.
+
+        One failure mode is unique to this path. A model can return a well-formed
+        response that does not match the schema, or refuse to fill the tool call
+        at all; LangChain raises rather than returning None. That is treated as
+        worth trying the next model, because a smaller sibling frequently
+        succeeds at a shape the primary fumbled.
+        """
+        last: Exception | None = None
+
+        for index, name in enumerate(self._models):
+            try:
+                result = await self._structured_with_retry(
+                    build_chain(self._clients[name]), payload
+                )
+                if index > 0:
+                    logger.warning(
+                        "Structured call served by fallback model %s (primary %s unavailable)",
+                        name, self._models[0],
+                    )
+                return result
+            except RuntimeError as e:
+                last = e
+                movable = self._should_fall_back(e) or self._is_malformed(e)
+                if not movable or index == len(self._models) - 1:
+                    raise
+                logger.warning(
+                    "Model %s failed structured call, falling back to %s: %s",
+                    name, self._models[index + 1], str(e)[:140],
+                )
+
+        raise RuntimeError(f"Failed to get structured response from LLM: {last}")
+
+    # A model that answered, but not in the shape it was asked for.
+    _MALFORMED = ("validation", "parse", "json", "tool_call", "tool call",
+                  "function call", "did not return", "invalid_request")
+
+    @classmethod
+    def _is_malformed(cls, exc: Exception) -> bool:
+        text = str(exc).lower()
+        return any(marker in text for marker in cls._MALFORMED)
+
+    async def _structured_with_retry(
+        self, chain, payload: dict, attempts: int = 3
+    ) -> BaseModel:
+        last: Exception | None = None
+
+        for attempt in range(1, attempts + 1):
+            try:
+                result = await chain.ainvoke(payload)
+                if result is None:
+                    # with_structured_output yields None when the model declined
+                    # to call the tool. Not an exception, but not an answer.
+                    raise ValueError("model returned no structured output")
+                return result
+            except Exception as e:
+                last = e
+                if not self._is_transient(e) or attempt == attempts:
+                    logger.error("Structured LLM invocation failed: %s", e)
+                    raise RuntimeError(
+                        f"Failed to get structured response from LLM: {e}"
+                    ) from e
+                delay = self._retry_after(e) or 2 ** (attempt - 1)
+                logger.warning(
+                    "Structured call failed (attempt %d/%d), retrying in %.1fs: %s",
+                    attempt, attempts, delay, str(e)[:160],
+                )
+                await asyncio.sleep(delay)
+
+        raise RuntimeError(f"Failed to get structured response from LLM: {last}")
 
     # Rate limits are the expected failure on a shared tier, not an exceptional
     # one: a long revision document is a single large request, and Groq's

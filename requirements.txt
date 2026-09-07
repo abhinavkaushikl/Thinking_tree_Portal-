@@ -11,3 +11,6 @@ redis[hiredis]>=5.0.0
 # Durable generation history in PostgreSQL, read by the Response NLP Service.
 # Optional at runtime: the API boots and serves courses without it.
 asyncpg>=0.30.0
+# Required by FastAPI to accept UploadFile — the voice topic endpoint
+# receives an audio blob as multipart form data.
+python-multipart>=0.0.9
