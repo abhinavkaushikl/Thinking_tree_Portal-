@@ -83,6 +83,15 @@ def create_app() -> FastAPI:
             content={"detail": "Internal server error"},
         )
 
+    @app.get("/")
+    async def root():
+        return {
+            "name": config["app"]["name"],
+            "version": config["app"]["version"],
+            "docs": "/docs",
+            "health": "/api/v1/health",
+        }
+
     app.include_router(router)
     # Auth sits at /api/auth, outside the versioned /api/v1 surface: sign-in is
     # not part of the course API's contract and should not move when that
