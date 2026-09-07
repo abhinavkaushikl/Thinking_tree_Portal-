@@ -13,7 +13,12 @@ the implementation more than anything else here.
 import asyncio
 import io
 
-from faster_whisper import WhisperModel
+try:
+    from faster_whisper import WhisperModel
+    _WHISPER_AVAILABLE = True
+except ImportError:
+    WhisperModel = None
+    _WHISPER_AVAILABLE = False
 
 from utils.config_loader import load_config
 from utils.logger import get_logger
@@ -47,6 +52,8 @@ class TranscriptionService:
     """
 
     def __init__(self) -> None:
+        if not _WHISPER_AVAILABLE:
+            raise RuntimeError("faster-whisper is not installed")
         settings = load_config().get("transcription") or {}
         self._model_size: str = settings.get("model", "base")
         self._max_bytes: int = int(settings.get("max_bytes", 8_000_000))

@@ -41,10 +41,16 @@ async def lifespan(app: FastAPI):
     """
     Startup: initialize all services (Redis, LLM, etc.)
     Shutdown: close all connections cleanly
+
+    On Vercel serverless the lifespan may not fire — that is fine because
+    every dependency getter calls init_services() lazily.
     """
     logger.info("Starting Think Tree AI...")
-    await init_services()
-    logger.info("All services initialized")
+    try:
+        await init_services()
+        logger.info("All services initialized")
+    except Exception as e:
+        logger.warning("Lifespan init skipped (serverless?): %s", e)
     yield
     logger.info("Shutting down...")
     await shutdown_services()

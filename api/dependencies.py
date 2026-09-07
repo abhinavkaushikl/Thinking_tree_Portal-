@@ -24,6 +24,10 @@ HOW IT CONNECTS:
 │    └── Depends(get_orchestrator)            │
 │         └── already created, just returned  │
 └─────────────────────────────────────────────┘
+
+Lazy initialization: init_services() is idempotent. It runs once via lifespan
+(local dev) or on the first request (Vercel serverless). Either way, every
+getter awaits it so services are always ready when a route needs them.
 """
 
 import os
@@ -51,33 +55,29 @@ _explanation: ExplanationService | None = None
 _transcription: TranscriptionService | None = None
 _auth: AuthService | None = None
 _pg_pool = None
+_initialized = False
 
 
 async def init_services() -> None:
+    """Initialize all services. Idempotent — safe to call from lifespan AND getters."""
     global _cache, _session, _llm, _orchestrator, _generations, _explanation
-    global _transcription, _auth, _pg_pool
+    global _transcription, _auth, _pg_pool, _initialized
+
+    if _initialized:
+        return
+
     _cache = CacheService()
     _session = SessionService(_cache)
     _llm = LLMService(_cache)
     _orchestrator = AgentOrchestrator(_llm)
-    # Shares the LLM service, and therefore its semaphore, retry and model
-    # fallback chain — see LLMService.invoke_structured.
     _explanation = ExplanationService(_llm)
 
-    # Local Whisper. Loading the weights takes ~11s, so it happens here at
-    # startup and not on the first reader who presses the microphone.
-    # Optional by design: if the model cannot be loaded the API still serves
-    # everything else, and only the spoken-topic button goes quiet.
     try:
         _transcription = TranscriptionService()
     except Exception as e:
         logger.warning("Transcription unavailable, voice input disabled: %s", e)
         _transcription = None
 
-    # Durable generation history. Optional by design: create_pool returns None
-    # when PostgreSQL is unreachable, and the API still serves courses — only
-    # the NLP pipeline goes quiet. Env var wins over config.yaml so deployments
-    # do not have to edit a tracked file.
     config = load_config()
     pg = config.get("postgres", {})
     dsn = os.getenv("POSTGRES_URL") or pg.get("url")
@@ -88,11 +88,9 @@ async def init_services() -> None:
             max_size=int(pg.get("max_size", 5)),
         )
     _generations = GenerationService(_pg_pool)
-
-    # Shares the pool with GenerationService and the Redis client with
-    # everything else. Constructed even when the pool is None so the routes can
-    # answer 503 cleanly rather than crashing on a missing dependency.
     _auth = AuthService(AuthRepository(_pg_pool), cache=_cache)
+
+    _initialized = True
 
 
 async def shutdown_services() -> None:
@@ -102,33 +100,41 @@ async def shutdown_services() -> None:
         await _cache.close()
 
 
-def get_cache() -> CacheService:
+async def get_cache() -> CacheService:
+    await init_services()
     return _cache
 
 
-def get_session_service() -> SessionService:
+async def get_session_service() -> SessionService:
+    await init_services()
     return _session
 
 
-def get_llm() -> LLMService:
+async def get_llm() -> LLMService:
+    await init_services()
     return _llm
 
 
-def get_orchestrator() -> AgentOrchestrator:
+async def get_orchestrator() -> AgentOrchestrator:
+    await init_services()
     return _orchestrator
 
 
-def get_generation_service() -> GenerationService:
+async def get_generation_service() -> GenerationService:
+    await init_services()
     return _generations
 
 
-def get_explanation_service() -> ExplanationService:
+async def get_explanation_service() -> ExplanationService:
+    await init_services()
     return _explanation
 
 
-def get_transcription_service() -> TranscriptionService | None:
+async def get_transcription_service() -> TranscriptionService | None:
+    await init_services()
     return _transcription
 
 
-def get_auth_service() -> AuthService:
+async def get_auth_service() -> AuthService:
+    await init_services()
     return _auth
