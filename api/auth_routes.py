@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 import secrets
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 import httpx
@@ -54,18 +54,54 @@ def _allowed_origins() -> list[str]:
     return list(_SETTINGS.get("allowed_origins") or [])
 
 
+def _frontend_origin() -> str:
+    """The origin the browser is actually on.
+
+    Not the backend's own origin. The browser reaches this service through the
+    Next rewrite, so every cookie in the OAuth flow — the state cookie and the
+    session cookie the callback issues — is stored against this host.
+    """
+    return os.getenv("FRONTEND_URL", "").strip().rstrip("/")
+
+
 def _frontend_url() -> str:
-    frontend_url = os.getenv("FRONTEND_URL", "").strip().rstrip("/")
+    frontend_url = _frontend_origin()
     if not frontend_url:
         raise HTTPException(status_code=503, detail="Google sign-in is not configured.")
     return frontend_url
 
 
+def _origin(url: str) -> str:
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}".lower()
+
+
 def _google_settings() -> tuple[str, str, str] | None:
     client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
     client_secret = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+    frontend_url = _frontend_origin()
+    if not client_id or not client_secret or not frontend_url:
+        return None
+
+    # The callback MUST land back on the frontend origin, which is where the
+    # state cookie was set and where the session cookie has to end up. Point it
+    # at the backend's own hostname instead and the callback arrives at a host
+    # that was never handed either cookie: the state check sees nothing and
+    # fails, and even if it did not, the session cookie would be written to a
+    # domain the app never reads. That failure is completely silent — an
+    # endless "google_invalid_state" bounce — so refuse the misconfiguration
+    # here rather than serve a sign-in button that cannot work.
     redirect_uri = os.getenv("GOOGLE_REDIRECT_URI", "").strip()
-    if not client_id or not client_secret or not redirect_uri:
+    if not redirect_uri:
+        return client_id, client_secret, f"{frontend_url}/api/auth/google/callback"
+    if _origin(redirect_uri) != _origin(frontend_url):
+        logger.error(
+            "GOOGLE_REDIRECT_URI (%s) is not on FRONTEND_URL's origin (%s). "
+            "The OAuth cookies live on the frontend origin; set it to "
+            "%s/api/auth/google/callback and register that URI in the Google "
+            "Cloud console.",
+            redirect_uri, frontend_url, frontend_url,
+        )
         return None
     return client_id, client_secret, redirect_uri
 
@@ -177,8 +213,12 @@ def _clear_oauth_state(response: Response) -> None:
 
 
 def _oauth_failure(error: str = "google_failed") -> RedirectResponse:
+    # Deliberately does not use _frontend_url(): this path runs precisely when
+    # the deployment may be misconfigured, and raising here would answer a
+    # failed sign-in with a 500 that says nothing about why.
+    base = _frontend_origin()
     redirect = RedirectResponse(
-        url=f"{_frontend_url()}/login?{urlencode({'auth_error': error})}", status_code=303
+        url=f"{base}/login?{urlencode({'auth_error': error})}", status_code=303
     )
     _clear_oauth_state(redirect)
     return redirect
