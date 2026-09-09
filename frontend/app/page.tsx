@@ -35,6 +35,7 @@ import type { SelectionActionPayload } from "@/components/selector/actions";
 import { TermPanel, type TermPanelState } from "@/components/terms/TermPanel";
 import { TermTreeMode } from "@/components/terms/TermTreeMode";
 import { TreeModeToggle } from "@/components/terms/TreeModeToggle";
+import { LearningMemoryPanel } from "@/components/LearningMemoryPanel";
 import {
   explainSelection,
   explainTerm,
@@ -503,6 +504,7 @@ export default function Page() {
                 onChange={s.setTopic}
                 onSubmit={() => s.begin(s.topic)}
               />
+              <LearningMemoryPanel />
             </div>
           )}
 

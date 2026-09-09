@@ -93,6 +93,33 @@ export interface HealthResponse {
   version: string;
 }
 
+export interface LearningConceptProgress {
+  name: string;
+  status: string;
+  mastery_score: number;
+  last_seen_at: string;
+}
+
+export interface LearningSummary {
+  recent: LearningConceptProgress[];
+  needs_review: LearningConceptProgress[];
+  session_count: number;
+}
+
+export interface LearningHistoryItem {
+  session_id: string;
+  title: string | null;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  generation_count: number;
+}
+
+export interface LearningRecommendation {
+  concept: string;
+  reason: string;
+}
+
 const BASE = "/api/v1";
 
 export class ApiError extends Error {
@@ -104,15 +131,46 @@ export class ApiError extends Error {
   }
 }
 
+const UNREACHABLE = "Can't reach Think Tree. Is the API running?";
+
+/** Generation is still running server-side — the connection gave up, not the
+ *  work. Telling the reader to refresh gets them the finished result. */
+const STILL_WORKING = "On it — just refresh.";
+
+/** A dropped connection this far into a request means the request was in
+ *  flight and outlived its gateway, not that nothing answered. Below it, the
+ *  connection never got off the ground and the API really is unreachable. */
+const IN_FLIGHT_MS = 5000;
+
+/** Only a gateway sends these — the API itself never does, so they always
+ *  mean the request outlived its hop rather than failing on its merits. */
+const TIMEOUT_STATUSES = new Set([408, 504, 524]);
+
+/** The API *does* send 502/503 itself, for a real LLM or config failure, and
+ *  always with a `detail` explaining it. A 502 with no detail came from a
+ *  gateway instead, so only that one is a timeout in disguise. */
+const AMBIGUOUS_STATUSES = new Set([502, 503]);
+
+function isStillWorking(status: number, detail: unknown): boolean {
+  if (TIMEOUT_STATUSES.has(status)) return true;
+  return AMBIGUOUS_STATUSES.has(status) && typeof detail !== "string";
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
+  const startedAt = Date.now();
   try {
     res = await fetch(`${BASE}${path}`, {
       ...init,
       headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
     });
-  } catch {
-    throw new ApiError("Can't reach Think Tree. Is the API running?", 0);
+  } catch (err) {
+    // A caller that cancelled deliberately gets its AbortError back — it is
+    // not a failure to report, and the caller is the one that knows that.
+    if (init?.signal?.aborted) throw err;
+    throw Date.now() - startedAt >= IN_FLIGHT_MS
+      ? new ApiError(STILL_WORKING, 504)
+      : new ApiError(UNREACHABLE, 0);
   }
 
   let data: unknown = null;
@@ -124,11 +182,48 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (!res.ok) {
     const detail = (data as { detail?: unknown })?.detail;
+    if (isStillWorking(res.status, detail)) {
+      throw new ApiError(STILL_WORKING, res.status);
+    }
     const message =
       typeof detail === "string" ? detail : `Request failed (${res.status})`;
     throw new ApiError(message, res.status);
   }
   return data as T;
+}
+
+/**
+ * A bare fetch for the endpoints that want neither request()'s JSON headers
+ * nor its envelope, but do want the same story when a call outlives its
+ * gateway. These are the slow agentic calls, so that story matters most here.
+ */
+async function fetchOrThrow(
+  url: string,
+  init: RequestInit,
+  fallback: string | ((status: number) => string),
+): Promise<Response> {
+  let res: Response;
+  const startedAt = Date.now();
+  try {
+    res = await fetch(url, init);
+  } catch (err) {
+    if (init.signal?.aborted) throw err;
+    throw Date.now() - startedAt >= IN_FLIGHT_MS
+      ? new ApiError(STILL_WORKING, 504)
+      : new ApiError(UNREACHABLE, 0);
+  }
+  if (!res.ok) {
+    const detail = await res
+      .json()
+      .then((d) => d?.detail)
+      .catch(() => null);
+    if (isStillWorking(res.status, detail)) {
+      throw new ApiError(STILL_WORKING, res.status);
+    }
+    const message = typeof fallback === "string" ? fallback : fallback(res.status);
+    throw new ApiError(detail || message, res.status);
+  }
+  return res;
 }
 
 export const api = {
@@ -156,6 +251,14 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ section }),
     }),
+
+  learningSummary: () => request<LearningSummary>("/learning/summary", { method: "GET" }),
+
+  learningHistory: () =>
+    request<LearningHistoryItem[]>("/learning/history", { method: "GET" }),
+
+  learningRecommendations: () =>
+    request<LearningRecommendation[]>("/learning/recommendations", { method: "GET" }),
 };
 
 /**
@@ -193,17 +296,11 @@ export async function explainTerm(
   // alone picks an arbitrary node. Sending the id is what makes clicking a
   // nested term open THAT term rather than re-opening the panel you are in.
   const query = termId ? `?term_id=${encodeURIComponent(termId)}` : "";
-  const res = await fetch(
+  const res = await fetchOrThrow(
     `${BASE}/sessions/${sessionId}/terms/${encodeURIComponent(term)}/explain${query}`,
     { method: "POST" },
+    "Could not explain this term right now",
   );
-  if (!res.ok) {
-    const detail = await res
-      .json()
-      .then((d) => d?.detail)
-      .catch(() => null);
-    throw new Error(detail || "Could not explain this term right now");
-  }
   return res.json();
 }
 
@@ -252,16 +349,11 @@ export interface SessionSummaryResponse {
 export async function summarizeSession(
   sessionId: string,
 ): Promise<SessionSummaryResponse> {
-  const res = await fetch(`/api/v1/sessions/${sessionId}/summary`, {
-    method: "POST",
-  });
-  if (!res.ok) {
-    const detail = await res
-      .json()
-      .then((d) => d?.detail)
-      .catch(() => null);
-    throw new Error(detail || "Could not write your recap right now");
-  }
+  const res = await fetchOrThrow(
+    `/api/v1/sessions/${sessionId}/summary`,
+    { method: "POST" },
+    "Could not write your recap right now",
+  );
   return res.json();
 }
 
@@ -301,18 +393,15 @@ export async function buildQuestionnaire(
   sessionId: string,
   focus = "",
 ): Promise<QuestionnaireResponse> {
-  const res = await fetch(`/api/v1/sessions/${sessionId}/questionnaire`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ focus, count: 10 }),
-  });
-  if (!res.ok) {
-    const detail = await res
-      .json()
-      .then((d) => d?.detail)
-      .catch(() => null);
-    throw new Error(detail || "Could not set your questions right now");
-  }
+  const res = await fetchOrThrow(
+    `/api/v1/sessions/${sessionId}/questionnaire`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ focus, count: 10 }),
+    },
+    "Could not set your questions right now",
+  );
   return res.json();
 }
 
@@ -387,15 +476,10 @@ export async function transcribe(audio: Blob): Promise<TranscribeResponse> {
   const ext = audio.type.includes("mp4") ? "m4a" : audio.type.includes("ogg") ? "ogg" : "webm";
   form.append("audio", audio, `speech.${ext}`);
 
-  let res: Response;
-  try {
-    res = await fetch(`${BASE}/transcribe`, { method: "POST", body: form });
-  } catch {
-    throw new ApiError("Can't reach Think Tree. Is the API running?", 0);
-  }
-  if (!res.ok) {
-    const detail = await res.json().catch(() => null);
-    throw new ApiError(detail?.detail ?? `Transcription failed (${res.status})`, res.status);
-  }
+  const res = await fetchOrThrow(
+    `${BASE}/transcribe`,
+    { method: "POST", body: form },
+    (status) => `Transcription failed (${status})`,
+  );
   return res.json();
 }

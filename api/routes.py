@@ -32,7 +32,11 @@ from api.dependencies import (
     get_session_service,
     get_explanation_service,
     get_transcription_service,
+    get_learning_memory_service,
 )
+from api.guards import current_user, require_user
+from services.auth.repository import UserRow
+from services.learning_memory_service import LearningMemoryService
 from models.schemas import (
     ExplainTermResponse,
     TermMarker,
@@ -54,6 +58,9 @@ from models.schemas import (
     ExplainSelectionResponse,
     ExplanationPayload,
     TranscribeResponse,
+    LearningSummaryResponse,
+    LearningSessionSummary,
+    LearningRecommendation,
 )
 from services.cache_service import CacheService
 from services.explanation import (
@@ -96,12 +103,13 @@ async def health_check(cache: CacheService = Depends(get_cache)):
 @router.post("/sessions", response_model=SessionResponse)
 async def create_session(
     session_svc: SessionService = Depends(get_session_service),
+    user: UserRow | None = Depends(current_user),
 ):
     """
     Step 0: Create a new learning session.
     Returns a session_id that the client uses for all subsequent calls.
     """
-    session_id, _ = await session_svc.create()
+    session_id, _ = await session_svc.create(owner_id=str(user.id) if user else None)
     return SessionResponse(
         session_id=session_id,
         step="topic",
@@ -115,6 +123,7 @@ async def submit_topic(
     request: TopicRequest,
     session_svc: SessionService = Depends(get_session_service),
     orchestrator: AgentOrchestrator = Depends(get_orchestrator),
+    user: UserRow | None = Depends(current_user),
 ):
     """
     Step 1: User sends a topic.
@@ -124,6 +133,7 @@ async def submit_topic(
     state = await session_svc.get(session_id)
     if state is None:
         raise HTTPException(status_code=404, detail="Session not found")
+    _check_session_owner(state, user)
     if state["step"] != "topic":
         raise HTTPException(
             status_code=400,
@@ -173,6 +183,8 @@ async def submit_clarification(
     session_svc: SessionService = Depends(get_session_service),
     orchestrator: AgentOrchestrator = Depends(get_orchestrator),
     generations: GenerationService = Depends(get_generation_service),
+    memory: LearningMemoryService = Depends(get_learning_memory_service),
+    user: UserRow | None = Depends(current_user),
 ):
     """
     Step 2: User sends clarification answers + level selection.
@@ -182,6 +194,7 @@ async def submit_clarification(
     state = await session_svc.get(session_id)
     if state is None:
         raise HTTPException(status_code=404, detail="Session not found")
+    _check_session_owner(state, user)
     if state["step"] != "clarify":
         raise HTTPException(
             status_code=400,
@@ -208,6 +221,7 @@ async def submit_clarification(
         model=MODEL_NAME,
         prompt_version=f"course@{state['level']}",
         metadata={"level": state["level"], "step": "course"},
+        owner_id=str(user.id) if user else None,
     )
     if generation_id:
         state = {**state, "current_generation_id": generation_id}
@@ -217,6 +231,12 @@ async def submit_clarification(
         await generations.record_terms(
             generation_id, _pending_terms(state)
         )
+        if user:
+            await memory.record_generation(
+                owner_id=str(user.id), session_id=session_id, generation_id=generation_id,
+                topic=state["topic"], query=state["topic"],
+                terms=[t.term for t in _pending_terms(state)], event_type="COURSE_GENERATED",
+            )
     state = {**state, "pending_terms": []}
 
     await session_svc.update(session_id, state)
@@ -237,6 +257,8 @@ async def drill_down_section(
     session_svc: SessionService = Depends(get_session_service),
     orchestrator: AgentOrchestrator = Depends(get_orchestrator),
     generations: GenerationService = Depends(get_generation_service),
+    memory: LearningMemoryService = Depends(get_learning_memory_service),
+    user: UserRow | None = Depends(current_user),
 ):
     """
     Step 3+: User drills into a specific section.
@@ -245,6 +267,7 @@ async def drill_down_section(
     state = await session_svc.get(session_id)
     if state is None:
         raise HTTPException(status_code=404, detail="Session not found")
+    _check_session_owner(state, user)
     if state["step"] not in ("course", "drill_down"):
         raise HTTPException(
             status_code=400,
@@ -271,11 +294,18 @@ async def drill_down_section(
         prompt_version=f"drill_down@{state.get('level', 'beginner')}",
         parent_generation_id=parent_id,
         metadata={"section": request.section, "step": "drill_down"},
+        owner_id=str(user.id) if user else None,
     )
     if generation_id:
         result = {**result, "current_generation_id": generation_id}
         # Same as the course path: persisted, never returned to the page.
         await generations.record_terms(generation_id, _pending_terms(result))
+        if user:
+            await memory.record_generation(
+                owner_id=str(user.id), session_id=session_id, generation_id=generation_id,
+                topic=state.get("topic", ""), query=request.section,
+                terms=[t.term for t in _pending_terms(result)], event_type="DRILL_DOWN",
+            )
     result = {**result, "pending_terms": []}
 
     await session_svc.update(session_id, result)
@@ -293,11 +323,13 @@ async def drill_down_section(
 async def get_session(
     session_id: str,
     session_svc: SessionService = Depends(get_session_service),
+    user: UserRow | None = Depends(current_user),
 ):
     """Get current session state."""
     state = await session_svc.get(session_id)
     if state is None:
         raise HTTPException(status_code=404, detail="Session not found")
+    _check_session_owner(state, user)
     return CourseResponse(
         session_id=session_id,
         step=state["step"],
@@ -320,6 +352,16 @@ def _pending_terms(state) -> list:
     return [TermMetadata(**t) for t in (state.get("pending_terms") or [])]
 
 
+def _check_session_owner(state: dict, user: UserRow | None) -> None:
+    owner_id = state.get("owner_id")
+    if owner_id is None:
+        return
+    if user is None:
+        raise HTTPException(status_code=401, detail="Sign in to continue.")
+    if str(owner_id) != str(user.id):
+        raise HTTPException(status_code=404, detail="Session not found")
+
+
 @router.get(
     "/sessions/{session_id}/terms",
     response_model=TermsResponse,
@@ -329,6 +371,7 @@ async def get_terms(
     session_id: str,
     session_svc: SessionService = Depends(get_session_service),
     generations: GenerationService = Depends(get_generation_service),
+    user: UserRow | None = Depends(current_user),
 ):
     """
     Markers for the current response — term, difficulty and position, nothing
@@ -341,6 +384,7 @@ async def get_terms(
     state = await session_svc.get(session_id)
     if state is None:
         raise HTTPException(status_code=404, detail="Session not found")
+    _check_session_owner(state, user)
 
     rows = await generations.get_terms(session_id)
     return TermsResponse(
@@ -362,6 +406,7 @@ async def explain_term_endpoint(
     session_svc: SessionService = Depends(get_session_service),
     orchestrator: AgentOrchestrator = Depends(get_orchestrator),
     generations: GenerationService = Depends(get_generation_service),
+    user: UserRow | None = Depends(current_user),
 ):
     """
     Runs ONLY when a reader asks. Never during page generation.
@@ -385,6 +430,7 @@ async def explain_term_endpoint(
     state = await session_svc.get(session_id)
     if state is None:
         raise HTTPException(status_code=404, detail="Session not found")
+    _check_session_owner(state, user)
 
     # Resolve which node was clicked. The id is exact; the name is a fallback
     # for callers that do not have one yet.
@@ -397,6 +443,8 @@ async def explain_term_endpoint(
         raise HTTPException(
             status_code=404, detail=f"'{term}' was not prepared for this response"
         )
+    if str(record.get("session_id")) != session_id:
+        raise HTTPException(status_code=404, detail="Term not found")
 
     term_id = str(record["term_id"])
     depth = int(record.get("depth") or 0)
@@ -493,6 +541,7 @@ async def get_term_tree(
     session_id: str,
     session_svc: SessionService = Depends(get_session_service),
     generations: GenerationService = Depends(get_generation_service),
+    user: UserRow | None = Depends(current_user),
 ):
     """
     Powers tree mode.
@@ -505,6 +554,7 @@ async def get_term_tree(
     state = await session_svc.get(session_id)
     if state is None:
         raise HTTPException(status_code=404, detail="Session not found")
+    _check_session_owner(state, user)
 
     nodes = await generations.term_tree(session_id)
     return TermTreeResponse(
@@ -524,6 +574,7 @@ async def summarize_session(
     session_svc: SessionService = Depends(get_session_service),
     orchestrator: AgentOrchestrator = Depends(get_orchestrator),
     generations: GenerationService = Depends(get_generation_service),
+    user: UserRow | None = Depends(current_user),
 ):
     """
     On demand only, from tree mode.
@@ -538,6 +589,7 @@ async def summarize_session(
     state = await session_svc.get(session_id)
     if state is None:
         raise HTTPException(status_code=404, detail="Session not found")
+    _check_session_owner(state, user)
 
     topic = state.get("topic", "")
     terms = await generations.explored_terms(session_id)
@@ -570,6 +622,7 @@ async def questionnaire(
     session_svc: SessionService = Depends(get_session_service),
     orchestrator: AgentOrchestrator = Depends(get_orchestrator),
     generations: GenerationService = Depends(get_generation_service),
+    user: UserRow | None = Depends(current_user),
 ):
     """
     On demand from tree mode, like the recap.
@@ -585,6 +638,7 @@ async def questionnaire(
     state = await session_svc.get(session_id)
     if state is None:
         raise HTTPException(status_code=404, detail="Session not found")
+    _check_session_owner(state, user)
 
     topic = state.get("topic", "")
     level = state.get("level", "") or "intermediate"
@@ -633,6 +687,33 @@ async def questionnaire(
     return QuestionnaireResponse(
         topic=topic, level=level, focus=focus, questions=questions
     )
+
+
+# ---------------------------------------------------------------- learning memory
+
+
+@router.get("/learning/summary", response_model=LearningSummaryResponse)
+async def learning_summary(
+    user: UserRow = Depends(require_user),
+    memory: LearningMemoryService = Depends(get_learning_memory_service),
+):
+    return LearningSummaryResponse(**await memory.summary(str(user.id)))
+
+
+@router.get("/learning/history", response_model=list[LearningSessionSummary])
+async def learning_history(
+    user: UserRow = Depends(require_user),
+    memory: LearningMemoryService = Depends(get_learning_memory_service),
+):
+    return [LearningSessionSummary(**row) for row in await memory.history(str(user.id))]
+
+
+@router.get("/learning/recommendations", response_model=list[LearningRecommendation])
+async def learning_recommendations(
+    user: UserRow = Depends(require_user),
+    memory: LearningMemoryService = Depends(get_learning_memory_service),
+):
+    return [LearningRecommendation(**row) for row in await memory.recommendations(str(user.id))]
 
 
 # ---------------------------------------------------------------- selector

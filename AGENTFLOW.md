@@ -1,3 +1,11 @@
+# Memory boundary
+
+Agent nodes remain pure: they receive state, call the model, and return state.
+After a course or drill-down response is generated, the API route invokes the
+best-effort `LearningMemoryService`. It normalizes extracted terms, upserts
+canonical concepts, records a learning event, and updates deterministic
+`user_concepts` mastery. This keeps persistence outside LangGraph and leaves a
+future structured extractor or semantic-memory phase replaceable.
 # Think Tree AI — Agent Architecture & Flow
 
 ## Agentic Architecture Overview

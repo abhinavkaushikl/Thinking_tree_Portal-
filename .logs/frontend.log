@@ -25,3 +25,24 @@
  GET /login 200 in 24ms
  GET / 200 in 19ms
  GET /login 200 in 21ms
+ GET / 200 in 28ms
+ GET / 200 in 31ms
+   Reload env: .env.local
+ ✓ Compiled in 235ms (2034 modules)
+   Reload env: .env.local
+ ✓ Compiled in 177ms (2034 modules)
+ ✓ Compiled in 771ms (2034 modules)
+ ✓ Compiled in 297ms (2034 modules)
+ ✓ Compiled in 273ms (2034 modules)
+ ✓ Compiled in 138ms (2034 modules)
+ GET / 200 in 91ms
+ ✓ Compiled in 478ms (2034 modules)
+ ✓ Compiled in 142ms (2034 modules)
+ GET / 200 in 38ms
+ GET / 200 in 132ms
+ GET / 200 in 157ms
+ ✓ Compiled in 2.1s (2034 modules)
+ ✓ Compiled in 613ms (2034 modules)
+ ✓ Compiled in 2.3s (2053 modules)
+ ✓ Compiled in 420ms (2053 modules)
+[?25h
