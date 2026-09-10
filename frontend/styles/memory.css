@@ -1,14 +1,51 @@
-.memory-panel {
+.memory-toggle {
   position: fixed;
   right: 5vw;
   bottom: 7vh;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid rgba(220, 187, 121, 0.25);
+  border-radius: 50%;
+  background: rgba(7, 10, 18, 0.8);
+  backdrop-filter: blur(12px);
+  color: #e7c886;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.memory-toggle:hover {
+  background: rgba(7, 10, 18, 0.95);
+  border-color: rgba(220, 187, 121, 0.5);
+}
+
+.memory-panel {
+  position: fixed;
+  right: 5vw;
+  bottom: calc(7vh + 46px);
   z-index: 8;
   width: min(290px, calc(100vw - 40px));
   padding: 18px;
   border: 1px solid rgba(220, 187, 121, 0.2);
+  border-radius: 8px;
   background: rgba(7, 10, 18, 0.72);
   backdrop-filter: blur(16px);
   color: rgba(244, 235, 216, 0.9);
+  animation: memory-slide-up 0.2s ease-out;
+}
+
+@keyframes memory-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .memory-heading,
@@ -62,8 +99,12 @@
 }
 
 @media (max-width: 760px) {
-  .memory-panel {
+  .memory-toggle {
     right: 20px;
     bottom: 20px;
+  }
+  .memory-panel {
+    right: 20px;
+    bottom: 66px;
   }
 }
