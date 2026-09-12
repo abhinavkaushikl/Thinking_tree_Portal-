@@ -635,7 +635,7 @@ export default function Page() {
         {s.phase === "explore" && s.tree && !narrow && (
           <div className="tree-hud">
             <p className="meta">Your knowledge tree</p>
-            <p className="title">{s.tree.nodes[s.tree.rootId].label}</p>
+            <p className="title">{s.tree.nodes[s.tree.rootId].query}</p>
             <p className="meta">Click a node to read it</p>
           </div>
         )}
