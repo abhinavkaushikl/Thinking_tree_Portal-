@@ -226,18 +226,10 @@ export interface KnowledgeTree {
   order: string[];
 }
 
-/** Subtopics run long; the tree needs a label, not a sentence. */
-function shorten(text: string, max = 42): string {
-  const clean = plain(inline(text)).replace(/\s+/g, " ").trim();
-  const cut = clean.split(/[:–—(]/)[0].trim() || clean;
-  if (cut.length <= max) return cut;
-  const words = cut.split(" ");
-  let out = "";
-  for (const w of words) {
-    if ((out + " " + w).trim().length > max) break;
-    out = (out + " " + w).trim();
-  }
-  return (out || cut.slice(0, max)).replace(/[,;.]$/, "") + "…";
+/** Strip markdown and stray whitespace. The label wraps across lines in the
+ *  UI rather than being cut short, so nothing here truncates the text. */
+function cleanLabel(text: string): string {
+  return plain(inline(text)).replace(/\s+/g, " ").trim();
 }
 
 export function buildTree(course: Course, topic: string): KnowledgeTree {
@@ -256,7 +248,7 @@ export function buildTree(course: Course, topic: string): KnowledgeTree {
     parentId: null,
     kind: "root",
     depth: 0,
-    label: shorten(course.title || topic, 34),
+    label: cleanLabel(course.title || topic),
     detail: course.overview,
     query: course.title || topic,
     childIds: [],
@@ -272,7 +264,7 @@ export function buildTree(course: Course, topic: string): KnowledgeTree {
       parentId: rootId,
       kind: "branch",
       depth: 1,
-      label: shorten(mod.title, 38),
+      label: cleanLabel(mod.title),
       detail: mod.description || mod.duration,
       query: `MODULE ${mod.index}: ${mod.title}`,
       childIds: [],
@@ -284,7 +276,7 @@ export function buildTree(course: Course, topic: string): KnowledgeTree {
         parentId: mod.id,
         kind: "leaf",
         depth: 2,
-        label: shorten(topicText, 34),
+        label: cleanLabel(topicText),
         detail: plain(inline(topicText)),
         query: `${plain(inline(topicText))} — within ${mod.title}`,
         childIds: [],
@@ -310,15 +302,15 @@ export function graftBranch(
   const childIds = [...parent.childIds];
 
   labels.forEach((label, i) => {
-    const short = shorten(label, 32);
-    if (existing.has(short.toLowerCase())) return;
+    const clean = cleanLabel(label);
+    if (existing.has(clean.toLowerCase())) return;
     const id = `${parentId}.d${order.length}${i}`;
     nodes[id] = {
       id,
       parentId,
       kind: "leaf",
       depth: parent.depth + 1,
-      label: short,
+      label: clean,
       detail: plain(inline(label)),
       query: `${plain(inline(label))} — within ${parent.query}`,
       childIds: [],

@@ -91,7 +91,7 @@
 .tnode[data-visited="true"][data-kind="leaf"] .tnode-dot { background: #9b8ad8; }
 
 .tnode-label {
-  max-width: 168px;
+  max-width: 220px;
   text-shadow: 0 0 10px var(--void), 0 0 4px var(--void), 0 1px 2px var(--void);
   font-family: var(--read);
   font-weight: 300;
@@ -103,7 +103,7 @@
   transition: color var(--t-base) var(--ease), opacity var(--t-base) var(--ease);
 }
 .tnode[data-kind="root"] .tnode-label {
-  max-width: 240px;
+  max-width: 320px;
   font-size: clamp(18px, 2vw, 24px);
   color: #e9f1fb;
   letter-spacing: -.008em;
@@ -113,7 +113,7 @@
   color: var(--star);
 }
 .tnode[data-kind="leaf"] .tnode-label {
-  max-width: 152px;
+  max-width: 190px;
   font-size: 13px;
   color: var(--star-dim);
 }
