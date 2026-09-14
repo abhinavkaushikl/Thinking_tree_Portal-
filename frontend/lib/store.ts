@@ -52,20 +52,6 @@ export type ReaderMode = "day" | "kindle";
  */
 export type PanelView = "prose" | "bubble";
 
-export interface Objective {
-  id: string;
-  label: string;
-  /** Sent to the model as the learner's stated goal. */
-  intent: string;
-}
-
-export const OBJECTIVES: Objective[] = [
-  { id: "fundamentals", label: "Understand fundamentals", intent: "I want to understand the fundamentals properly, from first principles." },
-  { id: "interview", label: "Prepare for interview", intent: "I am preparing for interviews and need to explain this confidently under questioning." },
-  { id: "build", label: "Build something", intent: "I want to build something real with this as soon as possible." },
-  { id: "production", label: "Become production-ready", intent: "I need production-grade depth: trade-offs, failure modes, and operating this at scale." },
-];
-
 export const GROWTH_STAGES = [
   "Understanding topic",
   "Finding fundamentals",
@@ -93,7 +79,6 @@ interface State {
   questions: string[];
   levels: LevelOption[];
 
-  objective: string | null;
   level: Level | null;
   freeText: string;
 
@@ -116,7 +101,6 @@ interface State {
 
 interface Actions {
   setTopic: (topic: string) => void;
-  setObjective: (id: string) => void;
   setLevel: (level: Level) => void;
   setFreeText: (text: string) => void;
   setFocus: (id: string | null) => void;
@@ -141,7 +125,6 @@ const initial: State = {
   topic: "",
   questions: [],
   levels: [],
-  objective: null,
   level: null,
   freeText: "",
   course: null,
@@ -178,7 +161,6 @@ export const useJourney = create<State & Actions>((set, get) => ({
   ...initial,
 
   setTopic: (topic) => set({ topic }),
-  setObjective: (objective) => set({ objective }),
   setLevel: (level) => set({ level }),
   setFreeText: (freeText) => set({ freeText }),
   setFocus: (focusId) => set({ focusId }),
@@ -240,12 +222,11 @@ export const useJourney = create<State & Actions>((set, get) => ({
   /* --- clarification → the course, and the tree it becomes ------------ */
 
   generate: async () => {
-    const { sessionId, objective, level, freeText, questions, topic, busy } = get();
+    const { sessionId, level, freeText, questions, topic, busy } = get();
     if (!sessionId || !level || busy) return;
 
-    const chosen = OBJECTIVES.find((o) => o.id === objective);
     const answers = [
-      chosen?.intent ?? "I want a well-rounded understanding.",
+      "I want a simple, well-rounded understanding.",
       `My level: ${level}.`,
       freeText.trim(),
       questions.length ? `(Answering: ${questions.join(" ")})` : "",

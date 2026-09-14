@@ -527,11 +527,9 @@ export default function Page() {
                 topic={s.topic}
                 questions={s.questions}
                 levels={s.levels}
-                objective={s.objective}
                 level={s.level}
                 freeText={s.freeText}
                 busy={s.busy}
-                onObjective={s.setObjective}
                 onLevel={s.setLevel}
                 onFreeText={s.setFreeText}
                 onSubmit={s.generate}
