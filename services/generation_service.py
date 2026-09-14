@@ -45,8 +45,8 @@ logger = get_logger(__name__)
 # The row's own INSERT fires the trigger that emits response.created, so this
 # statement is the entire integration with the NLP pipeline.
 _ENSURE_SESSION = """
-    INSERT INTO sessions (session_id, user_id, title, status)
-    VALUES ($1, 'anonymous', $2, 'active')
+    INSERT INTO sessions (session_id, user_id, owner_id, title, status)
+    VALUES ($1, 'anonymous', $3, $2, 'active')
     ON CONFLICT (session_id) DO NOTHING
 """
 
@@ -78,6 +78,7 @@ class GenerationService:
         prompt_version: str,
         parent_generation_id: str | None = None,
         metadata: dict[str, Any] | None = None,
+        owner_id: str | None = None,
     ) -> str | None:
         """
         Persist one generation. Returns its id, or None if it could not be
@@ -107,6 +108,7 @@ class GenerationService:
                     _ENSURE_SESSION,
                     uuid.UUID(session_id),
                     (user_query or "")[:500] or None,
+                    uuid.UUID(owner_id) if owner_id else None,
                 )
                 generation_id = await conn.fetchval(
                     _INSERT,

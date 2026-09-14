@@ -42,6 +42,7 @@ from services.generation_service import GenerationService, create_pool
 from services.auth import AuthRepository, AuthService
 from services.explanation import ExplanationService
 from services.llm_service import LLMService
+from services.learning_memory_service import LearningMemoryService
 from services.transcription_service import TranscriptionService
 from services.session_service import SessionService
 from utils.config_loader import load_config
@@ -54,6 +55,7 @@ _generations: GenerationService | None = None
 _explanation: ExplanationService | None = None
 _transcription: TranscriptionService | None = None
 _auth: AuthService | None = None
+_learning_memory: LearningMemoryService | None = None
 _pg_pool = None
 _initialized = False
 
@@ -61,14 +63,12 @@ _initialized = False
 async def init_services() -> None:
     """Initialize all services. Idempotent — safe to call from lifespan AND getters."""
     global _cache, _session, _llm, _orchestrator, _generations, _explanation
-    global _transcription, _auth, _pg_pool, _initialized
+    global _transcription, _auth, _learning_memory, _pg_pool, _initialized
 
     if _initialized:
         return
 
     _cache = CacheService()
-    _session = SessionService(_cache)
-
     try:
         _llm = LLMService(_cache)
         _orchestrator = AgentOrchestrator(_llm)
@@ -99,6 +99,8 @@ async def init_services() -> None:
             logger.warning("PostgreSQL unavailable: %s", e)
             _pg_pool = None
     _generations = GenerationService(_pg_pool)
+    _session = SessionService(_cache, _pg_pool)
+    _learning_memory = LearningMemoryService(_pg_pool)
     _auth = AuthService(AuthRepository(_pg_pool), cache=_cache)
 
     _initialized = True
@@ -149,3 +151,8 @@ async def get_transcription_service() -> TranscriptionService | None:
 async def get_auth_service() -> AuthService:
     await init_services()
     return _auth
+
+
+async def get_learning_memory_service() -> LearningMemoryService:
+    await init_services()
+    return _learning_memory

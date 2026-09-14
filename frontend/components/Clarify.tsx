@@ -1,17 +1,14 @@
 "use client";
 
 /**
- * Two questions, asked the way a person would ask them.
+ * A single question, asked the way a person would ask it.
  *
- * The API generates its own clarifying questions; rather than dumping
- * them as a form, the two that matter for shaping a course (goal and
- * level) become chips, and the model's own question is offered once,
+ * The level shapes the course, and the model's own question is offered once,
  * quietly, as an optional line.
  */
 
 import { motion, useReducedMotion } from "framer-motion";
 import type { LevelOption, Level } from "@/lib/api";
-import { OBJECTIVES } from "@/lib/store";
 
 const group = {
   hidden: { opacity: 0 },
@@ -43,11 +40,9 @@ export function Clarify({
   topic,
   questions,
   levels,
-  objective,
   level,
   freeText,
   busy,
-  onObjective,
   onLevel,
   onFreeText,
   onSubmit,
@@ -55,11 +50,9 @@ export function Clarify({
   topic: string;
   questions: string[];
   levels: LevelOption[];
-  objective: string | null;
   level: Level | null;
   freeText: string;
   busy: boolean;
-  onObjective: (id: string) => void;
   onLevel: (level: Level) => void;
   onFreeText: (text: string) => void;
   onSubmit: () => void;
@@ -68,10 +61,10 @@ export function Clarify({
   const groupV = still ? groupStill : group;
   const itemV = still ? itemStill : item;
   const levelOptions = levels.length ? levels : FALLBACK_LEVELS;
-  // Only the first generated question earns space; the rest are noise
-  // once the goal and level are already known.
+  // Only the first generated question earns space; the rest are noise once the
+  // level is already known.
   const question = questions[0];
-  const ready = Boolean(objective && level);
+  const ready = Boolean(level);
 
   return (
     <motion.div
@@ -84,23 +77,6 @@ export function Clarify({
       <motion.p className="clarify-topic" variants={itemV}>
         {topic}
       </motion.p>
-
-      <motion.section variants={itemV}>
-        <h2 className="ask-label">What are you trying to achieve?</h2>
-        <div className="chips">
-          {OBJECTIVES.map((o) => (
-            <button
-              key={o.id}
-              type="button"
-              className="chip"
-              aria-pressed={objective === o.id}
-              onClick={() => onObjective(o.id)}
-            >
-              {o.label}
-            </button>
-          ))}
-        </div>
-      </motion.section>
 
       <motion.section variants={itemV}>
         <h2 className="ask-label">How familiar are you?</h2>

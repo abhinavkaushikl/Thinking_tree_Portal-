@@ -1,3 +1,21 @@
+# Stateful learning memory
+
+Authenticated learning sessions retain durable structured memory in PostgreSQL.
+Redis continues to hold the active workflow state and derived cache only.
+
+```text
+Frontend
+   -> FastAPI + authenticated user cookie
+   -> Redis session state
+   -> LangGraph response generation
+   -> best-effort LearningMemoryService
+   -> PostgreSQL sessions, concepts, learning_events, user_concepts
+```
+
+The feature does not use embeddings or semantic search. Concepts are normalized
+deterministically, linked to existing generation/concept rows, and scored with
+the isolated mastery rules in `services/mastery_service.py`. Memory failures
+are logged and do not fail a generated lesson.
 # Think Tree AI — System Design Document
 
 ## Table of Contents

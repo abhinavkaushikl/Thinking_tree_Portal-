@@ -12,6 +12,7 @@ import "@/styles/treemode.css";
 import "@/styles/selector.css";
 import "@/styles/login.css";
 import "@/styles/welcome.css";
+import "@/styles/memory.css";
 
 import { AuthProvider } from "@/components/auth/AuthProvider";
 

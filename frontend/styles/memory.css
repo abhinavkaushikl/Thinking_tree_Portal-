@@ -1,0 +1,110 @@
+.memory-toggle {
+  position: fixed;
+  right: 5vw;
+  bottom: 7vh;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid rgba(220, 187, 121, 0.25);
+  border-radius: 50%;
+  background: rgba(7, 10, 18, 0.8);
+  backdrop-filter: blur(12px);
+  color: #e7c886;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.memory-toggle:hover {
+  background: rgba(7, 10, 18, 0.95);
+  border-color: rgba(220, 187, 121, 0.5);
+}
+
+.memory-panel {
+  position: fixed;
+  right: 5vw;
+  bottom: calc(7vh + 46px);
+  z-index: 8;
+  width: min(290px, calc(100vw - 40px));
+  padding: 18px;
+  border: 1px solid rgba(220, 187, 121, 0.2);
+  border-radius: 8px;
+  background: rgba(7, 10, 18, 0.72);
+  backdrop-filter: blur(16px);
+  color: rgba(244, 235, 216, 0.9);
+  animation: memory-slide-up 0.2s ease-out;
+}
+
+@keyframes memory-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.memory-heading,
+.memory-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.memory-kicker {
+  color: #e7c886;
+  font: 600 0.68rem/1.2 var(--font-system), sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.memory-count,
+.memory-item small {
+  color: rgba(244, 235, 216, 0.55);
+  font: 0.68rem/1.35 var(--font-system), sans-serif;
+}
+
+.memory-section {
+  margin-top: 17px;
+}
+
+.memory-section h2 {
+  margin: 0 0 8px;
+  color: rgba(244, 235, 216, 0.58);
+  font: 0.7rem/1.2 var(--font-system), sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.memory-list {
+  display: grid;
+  gap: 8px;
+}
+
+.memory-item {
+  padding-top: 8px;
+  border-top: 1px solid rgba(244, 235, 216, 0.1);
+  color: rgba(244, 235, 216, 0.92);
+  font: 0.84rem/1.35 var(--font-system), sans-serif;
+}
+
+.memory-item small {
+  max-width: 50%;
+  text-align: right;
+}
+
+@media (max-width: 760px) {
+  .memory-toggle {
+    right: 20px;
+    bottom: 20px;
+  }
+  .memory-panel {
+    right: 20px;
+    bottom: 66px;
+  }
+}

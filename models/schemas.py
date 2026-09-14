@@ -8,6 +8,7 @@ bad data gets rejected with a clear error before hitting any logic.
 
 from enum import Enum
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field
@@ -84,6 +85,33 @@ class HealthResponse(BaseModel):
     status: str
     redis: bool
     version: str
+
+
+class LearningConceptProgress(BaseModel):
+    name: str
+    status: str
+    mastery_score: float
+    last_seen_at: datetime
+
+
+class LearningSummaryResponse(BaseModel):
+    recent: list[LearningConceptProgress] = Field(default_factory=list)
+    needs_review: list[LearningConceptProgress] = Field(default_factory=list)
+    session_count: int = 0
+
+
+class LearningSessionSummary(BaseModel):
+    session_id: str
+    title: str | None = None
+    status: str
+    created_at: datetime
+    updated_at: datetime
+    generation_count: int = 0
+
+
+class LearningRecommendation(BaseModel):
+    concept: str
+    reason: str
 
 
 # =============================================================================

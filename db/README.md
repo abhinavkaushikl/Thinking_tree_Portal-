@@ -1,6 +1,6 @@
 # Database
 
-Four files, applied in order. **001 and 002 are the system.** 003 and 004 are
+Five files, applied in order. **001 and 002 are the system.** 003 and 004 are
 additive migrations you apply when the product earns them — not on day one.
 
 ```
@@ -8,6 +8,7 @@ additive migrations you apply when the product earns them — not on day one.
 002_example.sql         PHASE 1   worked fixture + access patterns
 003_vectors.sql         PHASE 2   pgvector, embeddings            ← deferred
 004_relationships.sql   PHASE 3   concept graph                   ← deferred
+007_learning_memory.sql  PHASE 4   authenticated learning memory
 ```
 
 ```bash
@@ -95,10 +96,17 @@ The numbering leaves room: further Phase 1 migrations go in as `005+` regardless
 of whether 003 and 004 have been applied. If this ever outgrows plain `psql`,
 the files are already shaped like Alembic revisions.
 
-## Not yet wired to the app
+## Phase 4 — `007_learning_memory.sql`
 
-Nothing in the Python application talks to PostgreSQL yet — no driver in
-`requirements.txt`, no `postgres` service in `docker-compose.yaml`. Sessions
-still live in Redis (`services/session_service.py`), which is a 1-hour TTL cache,
-not durable history. Connecting the two is the next piece of work, not part of
-these files.
+Adds nullable `sessions.owner_id` plus `learning_events` and `user_concepts`.
+It depends on `005_auth.sql` for users and `001_schema.sql` for sessions and
+concepts. Apply it after those migrations:
+
+```bash
+psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 -f db/007_learning_memory.sql
+```
+
+Redis still owns active workflow state. PostgreSQL owns authenticated learning
+history and concept progress, so clearing Redis does not erase the learner's
+history. The initial mastery model is deterministic and deliberately does not
+use embeddings, vectors, or semantic retrieval.

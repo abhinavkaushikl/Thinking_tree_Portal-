@@ -1,3 +1,13 @@
+# Returning learner flow
+
+An authenticated learner sees durable recent concepts and review suggestions on
+the discovery screen. Starting a journey stores its owner on the active Redis
+state and on the durable PostgreSQL session. Course and drill-down generations
+update concept exposure and mastery signals after the response is available.
+
+The endpoints `/api/v1/learning/summary`, `/api/v1/learning/history`, and
+`/api/v1/learning/recommendations` are user-scoped from the server-side session
+cookie. Guests retain the existing temporary Redis-only journey.
 # Think Tree AI — User Flow
 
 ## Overview
