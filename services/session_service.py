@@ -37,6 +37,16 @@ from utils.logger import get_logger
 logger = get_logger(__name__)
 
 
+class SessionStoreError(RuntimeError):
+    """The session store (Redis) did not accept a write.
+
+    Distinct from "session not found". Previously a failed write was swallowed
+    by the cache layer, so POST /sessions returned 200 with an ID that was never
+    stored, and the very next call answered 404 "Session not found" — a
+    misleading symptom that pointed at the client instead of at Redis.
+    """
+
+
 class SessionService:
     def __init__(self, cache: CacheService) -> None:
         config = load_config()
@@ -45,6 +55,16 @@ class SessionService:
 
     def _key(self, session_id: str) -> str:
         return f"session:{session_id}"
+
+    async def _write(self, session_id: str, state: dict) -> None:
+        stored = await self._cache.set(
+            self._key(session_id),
+            json.dumps(state),
+            ttl=self._ttl,
+        )
+        if not stored:
+            logger.error("Session store rejected write for %s", session_id)
+            raise SessionStoreError(f"could not persist session {session_id}")
 
     async def create(self) -> tuple[str, dict]:
         session_id = str(uuid.uuid4())
@@ -59,11 +79,7 @@ class SessionService:
             "course_output": "",
             "error": "",
         }
-        await self._cache.set(
-            self._key(session_id),
-            json.dumps(initial_state),
-            ttl=self._ttl,
-        )
+        await self._write(session_id, initial_state)
         logger.info("Session created: %s", session_id)
         return session_id, initial_state
 
@@ -78,11 +94,7 @@ class SessionService:
             return None
 
     async def update(self, session_id: str, state: dict) -> None:
-        await self._cache.set(
-            self._key(session_id),
-            json.dumps(state),
-            ttl=self._ttl,
-        )
+        await self._write(session_id, state)
 
     async def delete(self, session_id: str) -> None:
         await self._cache.set(self._key(session_id), "", ttl=1)

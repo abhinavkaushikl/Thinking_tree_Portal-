@@ -24,6 +24,7 @@ Same question = same key = instant response
 """
 
 import os
+from urllib.parse import urlsplit
 
 import redis.asyncio as redis
 
@@ -31,6 +32,22 @@ from utils.config_loader import load_config
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+
+def redact_url(url: str) -> str:
+    """Return `url` with any password removed, safe to write to a log.
+
+    The startup line used to log REDIS_URL verbatim, which put the database
+    password into Vercel's runtime logs (readable by anyone on the project and
+    forwarded by any log drain). Only scheme, host and port are worth logging.
+    """
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or "?"
+        port = f":{parts.port}" if parts.port else ""
+        return f"{parts.scheme}://{host}{port}"
+    except ValueError:
+        return "<unparseable url>"
 
 
 class CacheService:
@@ -45,7 +62,7 @@ class CacheService:
                 retry_on_timeout=True,
             )
             self._available = True
-            logger.info("Cache service initialized: %s", redis_url)
+            logger.info("Cache service initialized: %s", redact_url(redis_url))
         except Exception as e:
             logger.warning("Redis unavailable (%s), running without cache", e)
             self._redis = None
@@ -60,13 +77,22 @@ class CacheService:
             logger.warning("Redis GET failed for %s: %s", key[:20], e)
             return None
 
-    async def set(self, key: str, value: str, ttl: int = 86400) -> None:
+    async def set(self, key: str, value: str, ttl: int = 86400) -> bool:
+        """Store a value. Returns whether it actually landed in Redis.
+
+        Still never raises — for the LLM cache a lost write is only a missed
+        optimisation. But it used to return nothing, which made a dead Redis
+        indistinguishable from a healthy one for callers where a lost write is
+        NOT harmless (sessions). They check the return value.
+        """
         if not self._available:
-            return
+            return False
         try:
             await self._redis.set(key, value, ex=ttl)
+            return True
         except redis.RedisError as e:
             logger.warning("Redis SET failed for %s: %s", key[:20], e)
+            return False
 
     async def consume(self, key: str) -> bool:
         """Read and delete a one-time value atomically."""

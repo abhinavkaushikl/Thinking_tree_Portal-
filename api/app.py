@@ -31,6 +31,7 @@ from fastapi.responses import JSONResponse
 from api.dependencies import init_services, shutdown_services
 from api.auth_routes import router as auth_router
 from api.routes import router
+from services.session_service import SessionStoreError
 from utils.config_loader import load_config
 from utils.logger import get_logger
 
@@ -82,6 +83,19 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.exception_handler(SessionStoreError)
+    async def session_store_handler(request: Request, exc: SessionStoreError):
+        # A dead session store is a server-side outage, not a missing session.
+        # 503 + an honest message beats the 404 the client used to get.
+        logger.error("Session store unavailable on %s: %s", request.url.path, exc)
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": "Session storage is unavailable right now. "
+                "Please try again in a moment."
+            },
+        )
 
     @app.exception_handler(Exception)
     async def global_exception_handler(request: Request, exc: Exception):
