@@ -158,17 +158,22 @@ class SessionService:
     # ---------------------------------------------------------------- core
 
     async def _write(self, session_id: str, state: dict, purge: bool = False) -> None:
-        stored = await self._cache.set(
-            self._key(session_id),
-            json.dumps(state),
-            ttl=self._ttl,
-        )
-        if stored:
-            return
-        if await self._pg_write(session_id, state, purge=purge):
-            logger.warning(
-                "Redis rejected session %s; persisted to PostgreSQL fallback", session_id
+        if self._cache.enabled:
+            stored = await self._cache.set(
+                self._key(session_id),
+                json.dumps(state),
+                ttl=self._ttl,
             )
+            if stored:
+                return
+            if await self._pg_write(session_id, state, purge=purge):
+                logger.warning(
+                    "Redis rejected session %s; persisted to PostgreSQL fallback",
+                    session_id,
+                )
+                return
+        elif await self._pg_write(session_id, state, purge=purge):
+            # Cache switched off on purpose: PostgreSQL is the store, not a fallback.
             return
         logger.error("No session store accepted the write for %s", session_id)
         raise SessionStoreError(f"could not persist session {session_id}")

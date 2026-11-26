@@ -24,7 +24,8 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
 from api.app import create_app
-from api.dependencies import get_session_service
+from api.dependencies import get_cache, get_session_service
+from services.auth import AuthRepository, AuthService
 from services.cache_service import CacheService, redact_url
 from services.session_service import SessionService, SessionStoreError
 from utils.config_loader import load_config
@@ -35,6 +36,8 @@ DEAD_REDIS_URL = "redis://127.0.0.1:1/0"
 
 class MemoryCache:
     """In-memory stand-in for the healthy path only."""
+
+    enabled = True
 
     def __init__(self) -> None:
         self.data: dict[str, str] = {}
@@ -210,3 +213,103 @@ async def test_http_flow_works_with_redis_down(dead_cache: CacheService, pg_pool
 
     assert fetched.status_code == 200
     assert fetched.json()["step"] == "topic"
+
+
+# ------------------------------------------------------- CACHE_ENABLED=false
+
+
+@pytest.fixture
+def disabled_cache(monkeypatch: pytest.MonkeyPatch) -> CacheService:
+    # REDIS_URL deliberately points at a dead port: a disabled cache must not
+    # even try it.
+    monkeypatch.setenv("REDIS_URL", DEAD_REDIS_URL)
+    monkeypatch.setenv("CACHE_ENABLED", "false")
+    return CacheService()
+
+
+async def test_disabled_cache_is_inert(disabled_cache: CacheService):
+    assert disabled_cache.enabled is False
+    assert await disabled_cache.get("k") is None
+    assert await disabled_cache.set("k", "v") is False
+    assert await disabled_cache.consume("k") is False
+    assert await disabled_cache.ping() is False
+    with pytest.raises(Exception):
+        await disabled_cache.incr("k", ttl=10)
+
+
+async def test_cache_stays_on_by_default(dead_cache: CacheService):
+    assert dead_cache.enabled is True
+
+
+async def test_disabled_cache_stores_sessions_in_postgres(
+    disabled_cache: CacheService, pg_pool, caplog: pytest.LogCaptureFixture
+):
+    sessions = SessionService(disabled_cache, pg_pool)
+    with caplog.at_level("DEBUG"):
+        session_id, _ = await sessions.create()
+        state = await sessions.get(session_id)
+    assert state is not None and state["step"] == "topic"
+    # Postgres is the store here, not a fallback, so it must not read like a fault.
+    assert "rejected" not in caplog.text
+
+
+async def test_disabled_cache_without_postgres_is_a_503(disabled_cache: CacheService):
+    app = create_app()
+    app.dependency_overrides[get_session_service] = lambda: SessionService(disabled_cache)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        res = await client.post("/api/v1/sessions")
+    assert res.status_code == 503
+
+
+async def test_health_is_healthy_when_the_cache_is_off_on_purpose(disabled_cache: CacheService):
+    app = create_app()
+    app.dependency_overrides[get_cache] = lambda: disabled_cache
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        res = await client.get("/api/v1/health")
+    assert res.status_code == 200
+    assert res.json()["status"] == "healthy"
+    assert res.json()["redis"] is False
+
+
+async def test_health_is_degraded_when_redis_is_broken_unintentionally(dead_cache: CacheService):
+    app = create_app()
+    app.dependency_overrides[get_cache] = lambda: dead_cache
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        res = await client.get("/api/v1/health")
+    assert res.json()["status"] == "degraded"
+
+
+# --------------------------------------------------- Google sign-in state
+# Regression: with Redis down, the OAuth state was written only to the cache,
+# the write failed silently, and the callback could never validate it.
+
+
+@pytest_asyncio.fixture
+async def auth_service_factory(pg_pool):
+    async with pg_pool.acquire() as conn:
+        if not await conn.fetchval("SELECT to_regclass('auth_oauth_states') IS NOT NULL"):
+            pytest.skip("auth schema (db/005_auth.sql) not applied")
+
+    def make(cache: CacheService) -> AuthService:
+        return AuthService(AuthRepository(pg_pool), cache=cache)
+
+    yield make
+
+
+@pytest.mark.parametrize("which", ["dead_cache", "disabled_cache"])
+async def test_google_oauth_state_survives_without_redis(
+    which: str, request: pytest.FixtureRequest, auth_service_factory
+):
+    svc = auth_service_factory(request.getfixturevalue(which))
+    state = f"test-{uuid.uuid4()}"
+
+    await svc.create_google_oauth_state(state, expires_at_seconds=300)
+
+    assert await svc.consume_google_oauth_state(state) is True
+    # One-time: a replayed callback must be rejected.
+    assert await svc.consume_google_oauth_state(state) is False
+
+
+async def test_unknown_google_oauth_state_is_rejected(dead_cache: CacheService, auth_service_factory):
+    svc = auth_service_factory(dead_cache)
+    assert await svc.consume_google_oauth_state(f"test-{uuid.uuid4()}") is False

@@ -83,11 +83,12 @@ router = APIRouter(prefix="/api/v1")
 
 @router.get("/health", response_model=HealthResponse)
 async def health_check(cache: CacheService = Depends(get_cache)):
-    """Health check — verifies Redis is connected."""
+    """Health check — verifies Redis is connected, unless the cache is switched off."""
     config = load_config()
     redis_ok = await cache.ping()
+    # A cache turned off on purpose (CACHE_ENABLED=false) is not a degradation.
     return HealthResponse(
-        status="healthy" if redis_ok else "degraded",
+        status="healthy" if (redis_ok or not cache.enabled) else "degraded",
         redis=redis_ok,
         version=config["app"]["version"],
     )

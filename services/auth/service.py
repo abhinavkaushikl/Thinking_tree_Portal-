@@ -228,10 +228,12 @@ class AuthService:
         return user, token
 
     async def create_google_oauth_state(self, state: str, *, expires_at_seconds: int) -> None:
-        if self._cache is not None:
-            await self._cache.set(
-                f"auth:oauth:{_sha256(state)}", "1", ttl=expires_at_seconds
-            )
+        # Redis first; if it is off or rejects the write, PostgreSQL. This used
+        # to return after a failed cache write, losing the state silently, so the
+        # callback could never validate it and Google sign-in failed.
+        if self._cache is not None and await self._cache.set(
+            f"auth:oauth:{_sha256(state)}", "1", ttl=expires_at_seconds
+        ):
             return
         await self._repo.create_oauth_state(
             _sha256(state),

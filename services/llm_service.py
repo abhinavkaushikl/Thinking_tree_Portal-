@@ -132,8 +132,8 @@ class LLMService:
             result = await self._invoke_with_fallback(messages, max_tokens=max_tokens)
 
         try:
-            await self._cache.set(cache_key, result, ttl=self._cache_ttl)
-            logger.info("Cache SET for key %s", cache_key[:20])
+            if await self._cache.set(cache_key, result, ttl=self._cache_ttl):
+                logger.info("Cache SET for key %s", cache_key[:20])
         except Exception as e:
             logger.warning("Cache write failed (response still returned): %s", e)
 

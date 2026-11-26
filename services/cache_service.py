@@ -53,6 +53,22 @@ def redact_url(url: str) -> str:
 class CacheService:
     def __init__(self) -> None:
         config = load_config()
+        # CACHE_ENABLED=false turns Redis off completely: no connection is ever
+        # attempted. Sessions then live in PostgreSQL and LLM responses are not
+        # cached. Used when Redis is down or not provisioned, so requests do not
+        # each pay for a doomed connection attempt and a warning.
+        self._enabled = os.getenv("CACHE_ENABLED", "true").strip().lower() not in (
+            "0", "false", "no", "off",
+        )
+        if not self._enabled:
+            self._redis = None
+            self._available = False
+            logger.info(
+                "Cache disabled (CACHE_ENABLED=false): sessions use PostgreSQL, "
+                "LLM responses are not cached"
+            )
+            return
+
         redis_url = os.getenv("REDIS_URL", "").strip() or config["redis"]["url"]
         try:
             self._redis: redis.Redis = redis.from_url(
@@ -67,6 +83,11 @@ class CacheService:
             logger.warning("Redis unavailable (%s), running without cache", e)
             self._redis = None
             self._available = False
+
+    @property
+    def enabled(self) -> bool:
+        """False when the cache was switched off by configuration."""
+        return self._enabled
 
     async def get(self, key: str) -> str | None:
         if not self._available:
@@ -121,6 +142,8 @@ class CacheService:
         unavailable limiter should fail open or closed, and that is not a
         decision the cache layer should make for it.
         """
+        if not self._available:
+            raise redis.ConnectionError("cache is disabled")
         async with self._redis.pipeline(transaction=True) as pipe:
             pipe.incr(key)
             pipe.expire(key, ttl, nx=True)
