@@ -67,7 +67,6 @@ async def init_services() -> None:
         return
 
     _cache = CacheService()
-    _session = SessionService(_cache)
 
     try:
         _llm = LLMService(_cache)
@@ -98,6 +97,9 @@ async def init_services() -> None:
         except Exception as e:
             logger.warning("PostgreSQL unavailable: %s", e)
             _pg_pool = None
+    # Built after the pool so sessions can fall back to PostgreSQL when Redis
+    # rejects a write. With no pool the service behaves as Redis-only.
+    _session = SessionService(_cache, _pg_pool)
     _generations = GenerationService(_pg_pool)
     _auth = AuthService(AuthRepository(_pg_pool), cache=_cache)
 

@@ -15,13 +15,19 @@ fails to connect.
 
 from __future__ import annotations
 
+import os
+import uuid
+
+import asyncpg
 import pytest
+import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
 from api.app import create_app
 from api.dependencies import get_session_service
 from services.cache_service import CacheService, redact_url
 from services.session_service import SessionService, SessionStoreError
+from utils.config_loader import load_config
 
 # Port 1 is reserved and nothing listens on it: connection refused, instantly.
 DEAD_REDIS_URL = "redis://127.0.0.1:1/0"
@@ -114,3 +120,93 @@ async def test_post_sessions_is_503_not_a_phantom_200(dead_cache: CacheService):
     assert res.status_code == 503
     assert "session_id" not in res.json()
     assert "unavailable" in res.json()["detail"].lower()
+
+
+# --------------------------------------------------------------- PostgreSQL
+# The fallback is a property of a real database, so these run against one.
+# Set TEST_POSTGRES_URL to point them elsewhere; they skip when none is
+# reachable. They only ever touch rows they created themselves.
+
+
+@pytest_asyncio.fixture
+async def pg_pool():
+    dsn = os.getenv("TEST_POSTGRES_URL") or load_config()["postgres"]["url"]
+    try:
+        pool = await asyncpg.create_pool(dsn, min_size=1, max_size=2, timeout=3, statement_cache_size=0)
+    except Exception:
+        pytest.skip("PostgreSQL unavailable")
+    yield pool
+    async with pool.acquire() as conn:
+        # Only if a test created the table; never drop anything.
+        if await conn.fetchval("SELECT to_regclass('session_state') IS NOT NULL"):
+            await conn.execute("DELETE FROM session_state WHERE session_id LIKE 'test-%'")
+    await pool.close()
+
+
+async def test_session_survives_a_dead_redis_via_postgres(dead_cache: CacheService, pg_pool):
+    sessions = SessionService(dead_cache, pg_pool)
+
+    session_id, _ = await sessions.create()
+    state = await sessions.get(session_id)
+    assert state is not None and state["step"] == "topic"
+
+    state["step"] = "clarify"
+    state["topic"] = "transformers"
+    await sessions.update(session_id, state)
+
+    again = await sessions.get(session_id)
+    assert again["step"] == "clarify" and again["topic"] == "transformers"
+
+
+async def test_another_instance_can_read_the_session(dead_cache: CacheService, pg_pool):
+    """Serverless: the request that creates a session and the one that reads it
+    usually land on different instances, sharing nothing but the database."""
+    session_id, _ = await SessionService(dead_cache, pg_pool).create()
+
+    other_instance = SessionService(dead_cache, pg_pool)
+    state = await other_instance.get(session_id)
+    assert state is not None and state["session_id"] == session_id
+
+
+async def test_expired_sessions_are_not_returned(dead_cache: CacheService, pg_pool):
+    sessions = SessionService(dead_cache, pg_pool)
+    assert await sessions._ensure_table()
+    sid = f"test-{uuid.uuid4()}"
+    async with pg_pool.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO session_state VALUES ($1, '{\"step\": \"topic\"}'::jsonb, now() - interval '1 minute')",
+            sid,
+        )
+    assert await sessions.get(sid) is None
+
+
+async def test_healthy_redis_never_touches_postgres(pg_pool):
+    sessions = SessionService(MemoryCache(), pg_pool)  # type: ignore[arg-type]
+    assert await sessions._ensure_table()
+
+    session_id, _ = await sessions.create()
+    async with pg_pool.acquire() as conn:
+        rows = await conn.fetchval(
+            "SELECT count(*) FROM session_state WHERE session_id = $1", session_id
+        )
+    assert rows == 0
+
+
+async def test_unknown_session_is_none_with_postgres_attached(dead_cache: CacheService, pg_pool):
+    assert await SessionService(dead_cache, pg_pool).get(f"test-{uuid.uuid4()}") is None
+
+
+async def test_http_flow_works_with_redis_down(dead_cache: CacheService, pg_pool):
+    """The exact failure from production: create a session, then use it."""
+    app = create_app()
+    app.dependency_overrides[get_session_service] = lambda: SessionService(dead_cache, pg_pool)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        created = await client.post("/api/v1/sessions")
+        assert created.status_code == 200
+        session_id = created.json()["session_id"]
+
+        fetched = await client.get(f"/api/v1/sessions/{session_id}")
+
+    assert fetched.status_code == 200
+    assert fetched.json()["step"] == "topic"
