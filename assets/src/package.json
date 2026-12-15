@@ -1,0 +1,8 @@
+{
+  "name": "think-tree-readme-assets",
+  "private": true,
+  "devDependencies": {
+    "@fontsource/bricolage-grotesque": "^5.2.5",
+    "@fontsource/jetbrains-mono": "^5.2.6"
+  }
+}
