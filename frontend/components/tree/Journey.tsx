@@ -33,7 +33,7 @@ export function Journey({
     >
       <header className="journey-head">
         <p className="kicker">Your knowledge tree</p>
-        <h1>{root.label}</h1>
+        <h1>{root.query}</h1>
       </header>
 
       {root.childIds.map((branchId) => {
