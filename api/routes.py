@@ -708,24 +708,20 @@ async def transcribe_audio(
 ):
     """Turn a recorded clip into text.
 
-    Nothing more. It does not start a session, does not interpret the phrase as
-    a topic and does not call a model beyond Whisper — the client decides what
-    to do with the words. That keeps voice input usable anywhere later without
-    this endpoint growing an opinion.
-
-    Runs locally, so there is no key and no cost. If the weights failed to load
-    at startup the dependency is None and this reports itself unavailable
-    rather than 500-ing, because the rest of the API is unaffected.
+    The browser puts the returned text in the existing topic field; the user
+    reviews it and submits through the regular topic workflow. Audio is read
+    into memory and sent to Groq, not saved by this endpoint.
     """
     if transcription_svc is None:
         return TranscribeResponse(
             success=False, error="Voice input is not available on this server."
         )
 
-    data = await audio.read()
+    data = await audio.read(transcription_svc.max_bytes + 1)
+    await audio.close()
 
     try:
-        text = await transcription_svc.transcribe(data)
+        text = await transcription_svc.transcribe(data, audio.filename or "speech.webm")
     except EmptyAudioError:
         # Not a failure worth a red error — the reader pressed and released, or
         # said nothing. The client shows a hint and stays put.

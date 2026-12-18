@@ -373,8 +373,8 @@ export interface TranscribeResponse {
 /**
  * Speech to text.
  *
- * Runs on the server's own CPU — no key, no cost, no rate limit — so this is
- * a plain multipart upload with no auth to arrange.
+ * The server forwards the in-memory clip to its configured Groq Whisper API.
+ * This is a plain multipart upload with no auth to arrange.
  *
  * Deliberately not routed through `request()`: that helper sets a JSON content
  * type, and setting any Content-Type by hand on a FormData body drops the
@@ -382,8 +382,7 @@ export interface TranscribeResponse {
  */
 export async function transcribe(audio: Blob): Promise<TranscribeResponse> {
   const form = new FormData();
-  // The extension matters: the decoder infers the container from it, and a
-  // webm blob announced as .wav fails to decode.
+  // Groq uses the filename extension to identify the audio container.
   const ext = audio.type.includes("mp4") ? "m4a" : audio.type.includes("ogg") ? "ogg" : "webm";
   form.append("audio", audio, `speech.${ext}`);
 

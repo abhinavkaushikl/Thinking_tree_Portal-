@@ -62,22 +62,12 @@ explanation:
   cache: true
 
 # Speech to text for the spoken topic on the landing page.
-# Runs OpenAI's Whisper weights locally via faster-whisper — no API key, no
-# per-request cost, no network. Weights are cached under ~/.cache/huggingface.
+# Audio is sent to Groq's Whisper API and is not stored by this application.
 transcription:
-  # base ~0.9s for a six-second clip on an M2, and detects the language itself.
-  # tiny is ~2x faster and noticeably worse; small is ~4x slower and slightly
-  # better. Append ".en" (base.en) for a more accurate English-only model.
-  model: "base"
-  # int8 keeps it fast and small on CPU. float32 is marginally better and much
-  # slower — not worth it for a spoken phrase.
-  compute_type: "int8"
-  # Blank means auto-detect, which is what lets a topic be spoken in any
-  # language. Set to "en" only if every speaker shares one.
-  language: ""
-  # A topic is a sentence, not a lecture. Generous for ~60s of webm audio.
+  model: "whisper-large-v3"
+  # A topic is a sentence, not a lecture. Keep uploads bounded in memory.
   max_bytes: 8000000
-  # Whisper saturates several cores per clip; more in parallel finishes later.
+  # Bound concurrent requests sent to the transcription API.
   max_concurrent: 2
 
 # Authentication. Sessions are server-side rows in PostgreSQL; the cookie
